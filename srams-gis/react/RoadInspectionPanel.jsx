@@ -309,7 +309,16 @@ export default function RoadInspectionPanel({
                   <div className="hit-meta" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
                     <span>Avg (supp.): {detail.rhi.ai_aggregation.avg_severity_score}/100</span>
                     <span>
-                      Severity Counts — High: {detail.rhi.ai_aggregation.severity_counts?.High || 0}, Medium:{' '}
+                      Detections: {detail.rhi.ai_aggregation.deduplicated_detection_count ?? 0} unique /{' '}
+                      {detail.rhi.ai_aggregation.raw_detection_count ?? 0} raw (
+                      {detail.rhi.ai_aggregation.deduplication_applied
+                        ? 'deduplication applied'
+                        : 'no overlap merged'}
+                      )
+                    </span>
+                    <span>
+                      Severity Counts — Immediate: {detail.rhi.ai_aggregation.severity_counts?.Immediate || 0}, High:{' '}
+                      {detail.rhi.ai_aggregation.severity_counts?.High || 0}, Medium:{' '}
                       {detail.rhi.ai_aggregation.severity_counts?.Medium || 0}, Low:{' '}
                       {detail.rhi.ai_aggregation.severity_counts?.Low || 0}
                     </span>
