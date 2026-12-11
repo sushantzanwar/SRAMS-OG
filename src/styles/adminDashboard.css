@@ -445,7 +445,7 @@
 .srams-dashboard-header {
   position: sticky;
   top: 0;
-  z-index: 90;
+  z-index: 500;
   background-color: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   padding: 1rem 1.75rem;

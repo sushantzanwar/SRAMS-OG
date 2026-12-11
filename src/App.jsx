@@ -14,6 +14,7 @@ import AdminInspections from './pages/admin/AdminInspections.jsx';
 import AdminInspectionDetail from './pages/admin/AdminInspectionDetail.jsx';
 import AdminScheduleInspection from './pages/admin/AdminScheduleInspection.jsx';
 import AdminCitizens from './pages/admin/AdminCitizens.jsx';
+import AdminComplaintDetail from './pages/admin/AdminComplaintDetail.jsx';
 import AdminComplaints from './pages/admin/AdminComplaints.jsx';
 import EngineerManagement from './pages/admin/EngineerManagement.jsx';
 import EngineerLogin from './pages/engineer/EngineerLogin.jsx';
@@ -95,6 +96,17 @@ function AppRoutes() {
         <AdminComplaints />
       </ProtectedAdminRoute>
     );
+  }
+
+  if (pathname.startsWith('/admin/complaints/')) {
+    const rawSegment = pathname.slice('/admin/complaints/'.length);
+    if (rawSegment && !rawSegment.includes('/')) {
+      return (
+        <ProtectedAdminRoute>
+          <AdminComplaintDetail reportId={decodeURIComponent(rawSegment)} />
+        </ProtectedAdminRoute>
+      );
+    }
   }
 
   if (pathname === '/admin/inspections/new') {

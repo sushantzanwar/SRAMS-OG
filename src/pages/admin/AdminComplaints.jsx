@@ -246,13 +246,14 @@ export default function AdminComplaints() {
                         <th scope="col">Department / District</th>
                         <th scope="col">Status</th>
                         <th scope="col">Created Date</th>
+                        <th scope="col">Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {complaints.map((item) => (
                         <tr
                           key={item.report_id}
-                          onClick={() => handleOpenDetail(item.report_id)}
+                          onClick={() => navigate(`/admin/complaints/${encodeURIComponent(item.report_id)}`)}
                           style={{ cursor: 'pointer' }}
                         >
                           <td>
@@ -277,6 +278,18 @@ export default function AdminComplaints() {
                             </span>
                           </td>
                           <td>{formatIsoDate(item.submitted_at)}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/admin/complaints/${encodeURIComponent(item.report_id)}`);
+                              }}
+                            >
+                              View Detail
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -352,12 +365,22 @@ export default function AdminComplaints() {
                       <strong>Title:</strong> {selectedDetail.title} ({selectedDetail.category})
                     </div>
                     <div>
+                      <strong>Road Name:</strong>{' '}
+                      {selectedDetail.road_name || 'Unmatched road segment'}{' '}
+                      {selectedDetail.road_id ? `(ID: ${selectedDetail.road_id})` : ''}
+                    </div>
+                    <div>
+                      <strong>Road Match Status:</strong> {selectedDetail.matching_status || '—'} |{' '}
+                      <strong>District:</strong> {selectedDetail.district_name || '—'} |{' '}
+                      <strong>Department:</strong> {selectedDetail.department_name || '—'}
+                    </div>
+                    <div>
                       <strong>Citizen:</strong> {selectedDetail.citizen_name} (
                       {selectedDetail.citizen_email || '—'}, {selectedDetail.citizen_mobile || '—'})
                     </div>
                     <div>
                       <strong>Status:</strong> {selectedDetail.complaint_status} |{' '}
-                      <strong>GPS:</strong> {selectedDetail.latitude?.toFixed(5)},{' '}
+                      <strong>GPS Coordinates:</strong> {selectedDetail.latitude?.toFixed(5)},{' '}
                       {selectedDetail.longitude?.toFixed(5)}
                     </div>
                     <div>
@@ -366,6 +389,22 @@ export default function AdminComplaints() {
                     <div>
                       <strong>Attachments:</strong> {selectedDetail.attachments?.length || 0} |{' '}
                       <strong>Comments:</strong> {selectedDetail.comments?.length || 0}
+                    </div>
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        className="btn btn-teal btn-sm"
+                        onClick={() => {
+                          const params = new URLSearchParams();
+                          if (selectedDetail.road_id) params.set('road_id', selectedDetail.road_id);
+                          if (selectedDetail.road_name) params.set('road_name', selectedDetail.road_name);
+                          if (selectedDetail.latitude != null) params.set('lat', String(selectedDetail.latitude));
+                          if (selectedDetail.longitude != null) params.set('lon', String(selectedDetail.longitude));
+                          navigate(`/admin/inspections/new?${params.toString()}`);
+                        }}
+                      >
+                        Assign Engineer
+                      </button>
                     </div>
                   </div>
                 )

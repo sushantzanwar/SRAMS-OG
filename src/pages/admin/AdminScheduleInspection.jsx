@@ -44,7 +44,21 @@ export default function AdminScheduleInspection() {
   const [assignedRoadsError, setAssignedRoadsError] = useState('');
   const [selectedAssignedRoad, setSelectedAssignedRoad] = useState(null);
 
-  const [form, setForm] = useState(INITIAL_SCHEDULE_FORM);
+  const [form, setForm] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const roadId = params.get('road_id') || '';
+    const roadName = params.get('road_name') || '';
+    const lat = params.get('lat');
+    const lon = params.get('lon');
+    const coordText = lat && lon ? `${lat}, ${lon}` : '';
+    const location = [roadName, coordText].filter(Boolean).join(' — ');
+    return {
+      ...INITIAL_SCHEDULE_FORM,
+      roadId,
+      roadName,
+      location
+    };
+  });
   const [locationSelection, setLocationSelection] = useState(null);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [formErrors, setFormErrors] = useState({});

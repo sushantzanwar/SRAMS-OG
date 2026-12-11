@@ -6,7 +6,7 @@ Protected Administration endpoints for viewing registered Citizens and Citizen C
 """
 
 import math
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request, send_file
 from sqlalchemy import func, or_, select
 
 from ..models import (
@@ -188,7 +188,7 @@ def list_admin_complaints():
                     Citizen.full_name.label("citizen_name"),
                     RoadSegment.road_name.label("seg_road_name"),
                     RoadCorridor.road_name.label("corridor_road_name"),
-                    AdminRegion.region_name.label("district_name"),
+                    AdminRegion.name.label("district_name"),
                 )
                 .outerjoin(Citizen, Citizen.citizen_id == CitizenReport.citizen_id)
                 .outerjoin(RoadSegment, RoadSegment.segment_id == CitizenReport.segment_id)
@@ -314,6 +314,7 @@ def get_admin_complaint_detail(report_id: str):
                         "mime_type": a.mime_type,
                         "file_size_bytes": a.file_size_bytes,
                         "uploaded_at": _format_iso(a.uploaded_at),
+                        "url": f"/api/admin/complaints/{report.report_id}/attachments/{a.attachment_id}",
                     }
                     for a in attachments
                 ],
@@ -346,3 +347,28 @@ def get_admin_complaint_detail(report_id: str):
         )
 
     return _json_no_store({"success": True, "complaint": detail}, status=200)
+
+
+@bp.get("/api/admin/complaints/<report_id>/attachments/<attachment_id>")
+@require_admin_auth
+def serve_admin_complaint_attachment(report_id: str, attachment_id: str):
+    db = current_app.extensions["srams"]["database"]
+    upload_dir = current_app.extensions["srams"]["citizen_complaints"]._upload_dir
+    try:
+        with db.session() as session:
+            att = session.get(CitizenReportAttachment, attachment_id)
+            if att is None or att.report_id != report_id:
+                return _error_response(404, "NOT_FOUND", "Attachment not found.")
+            disk_path = (upload_dir / att.file_path).resolve()
+            if not str(disk_path).startswith(str(upload_dir)) or not disk_path.is_file():
+                return _error_response(404, "NOT_FOUND", "Attachment file not found.")
+            mime_type = att.mime_type
+            original_name = att.original_filename
+    except Exception:
+        current_app.logger.exception("Unexpected error serving admin complaint attachment")
+        return _error_response(500, "ATTACHMENT_READ_FAILED", "Unable to retrieve photograph.")
+
+    resp = send_file(disk_path, mimetype=mime_type, as_attachment=False, download_name=original_name)
+    resp.headers["Cache-Control"] = "private, no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp

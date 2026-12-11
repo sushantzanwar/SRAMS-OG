@@ -24,7 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,10 +45,16 @@ fun ReportDetailsScreen(
     onNext: () -> Unit
 ) {
     val draft by viewModel.draft.collectAsStateWithLifecycle()
+    var descriptionText by rememberSaveable { mutableStateOf(draft.description) }
+    LaunchedEffect(draft.description) {
+        if (descriptionText.isEmpty() && draft.description.isNotEmpty()) {
+            descriptionText = draft.description
+        }
+    }
     val isNextEnabled = Validators.isDetailsValid(
         draft.problemType,
         draft.problemDuration,
-        draft.description
+        descriptionText
     )
 
     Scaffold(
@@ -100,15 +110,16 @@ fun ReportDetailsScreen(
             }
 
             OutlinedTextField(
-                value = draft.description,
+                value = descriptionText,
                 onValueChange = { next ->
                     if (next.length <= Validators.MAX_DESCRIPTION_LENGTH) {
+                        descriptionText = next
                         viewModel.onDescriptionChanged(next)
                     }
                 },
                 label = { Text("Additional description (optional)") },
                 supportingText = {
-                    Text("${draft.description.length} / ${Validators.MAX_DESCRIPTION_LENGTH}")
+                    Text("${descriptionText.length} / ${Validators.MAX_DESCRIPTION_LENGTH}")
                 },
                 minLines = 3,
                 maxLines = 5,
