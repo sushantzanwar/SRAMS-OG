@@ -15,7 +15,6 @@ val localProps = Properties().apply {
 }
 
 val apiBaseUrl: String = localProps.getProperty("API_BASE_URL", "http://10.0.2.2:5000/")
-val useMockApi: Boolean = localProps.getProperty("USE_MOCK_API", "true").toBoolean()
 
 android {
     namespace = "com.srams.app"
@@ -29,7 +28,6 @@ android {
         versionName = "1.0"
 
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
-        buildConfigField("boolean", "USE_MOCK_API", useMockApi.toString())
     }
 
     buildTypes {

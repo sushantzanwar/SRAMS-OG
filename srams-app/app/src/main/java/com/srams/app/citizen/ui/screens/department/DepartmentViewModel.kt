@@ -128,7 +128,7 @@ class DepartmentViewModel(
             it.copy(
                 selectedBody = option,
                 departmentStepState = DepartmentStepState.DepartmentsPending(
-                    "Active departments for ${option.name} will load once GET /api/departments is available on the backend."
+                    "Selected authority: ${option.name}. Your report will be routed automatically using your GPS location."
                 )
             )
         }

@@ -37,6 +37,7 @@ def create_app(
     )
 
     from .routes import (
+        admin_citizen_routes,
         admin_engineer_routes,
         assignment_routes,
         auth_routes,
@@ -247,5 +248,6 @@ def create_app(
     app.register_blueprint(assignment_routes.bp)
     app.register_blueprint(gis_routes.bp)
     app.register_blueprint(admin_engineer_routes.bp)
+    app.register_blueprint(admin_citizen_routes.bp)
     app.register_blueprint(web_routes.bp)
     return app

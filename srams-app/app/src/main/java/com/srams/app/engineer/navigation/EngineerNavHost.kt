@@ -1,12 +1,14 @@
 package com.srams.app.engineer.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import androidx.navigation.navigation
+import com.srams.app.engineer.data.api.EngineerAuthClient
 import com.srams.app.engineer.ui.screens.dashboard.EngineerDashboardScreen
 import com.srams.app.engineer.ui.screens.detail.InspectionDetailScreen
 import com.srams.app.engineer.ui.screens.form.InspectionFormScreen
@@ -29,6 +31,13 @@ private fun NavGraphBuilder.engineerRoute(
 fun NavGraphBuilder.engineerNavGraph(navController: NavHostController) {
     navigation(startDestination = EngineerRoutes.LOGIN, route = "engineer/start") {
         engineerRoute(EngineerRoutes.LOGIN) {
+            LaunchedEffect(Unit) {
+                if (EngineerAuthClient.restoreSession()) {
+                    navController.navigate(EngineerRoutes.DASHBOARD) {
+                        popUpTo(EngineerRoutes.LOGIN) { inclusive = true }
+                    }
+                }
+            }
             EngineerLoginScreen(
                 onLoginSuccess = {
                     navController.navigate(EngineerRoutes.DASHBOARD) {

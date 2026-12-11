@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -48,6 +49,7 @@ fun InspectionFormScreen(
     }
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val currentStep = InspectionOptions.WIZARD_STEPS[state.currentStepIndex]
     val screenTitle = if (state.isAssignedMode) "Scheduled Road Inspection" else "Independent Road Inspection"
 
@@ -130,7 +132,9 @@ fun InspectionFormScreen(
                     onRoadIdChange = viewModel::updateRoadId,
                     onRoadNameChange = viewModel::updateRoadName,
                     onRoadLocationChange = viewModel::updateRoadLocation,
-                    onAdditionalLocationChange = viewModel::updateAdditionalLocation
+                    onAdditionalLocationChange = viewModel::updateAdditionalLocation,
+                    onCaptureGps = { viewModel.captureActualGps(context) },
+                    onGpsPermissionDenied = viewModel::onGpsPermissionDenied
                 )
                 "C" -> InspectionSectionCCard(
                     state = state,

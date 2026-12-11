@@ -49,6 +49,39 @@ fun StatusChip(
     )
 }
 
+@Composable
+fun BackendStatusChip(
+    backendStatus: String,
+    modifier: Modifier = Modifier
+) {
+    val mapped = mapBackendComplaintStatus(backendStatus)
+    val style = statusVisual(mapped)
+    val label = when (backendStatus.trim().uppercase()) {
+        "UNDER_REVIEW" -> "Under review"
+        "ASSIGNED" -> "Engineer assigned"
+        "IN_PROGRESS" -> "Repair in progress"
+        "REJECTED" -> "Rejected"
+        else -> mapped.label
+    }
+    StatusPill(
+        label = label,
+        containerColor = style.containerColor,
+        contentColor = style.contentColor,
+        icon = style.icon,
+        modifier = modifier
+    )
+}
+
+fun mapBackendComplaintStatus(raw: String?): ComplaintStatus = when (raw?.trim()?.uppercase()) {
+    "SUBMITTED" -> ComplaintStatus.SUBMITTED
+    "UNDER_REVIEW" -> ComplaintStatus.UNDER_ASSESSMENT
+    "ASSIGNED" -> ComplaintStatus.ENGINEER_ASSIGNED
+    "IN_PROGRESS" -> ComplaintStatus.REPAIR_IN_PROGRESS
+    "RESOLVED" -> ComplaintStatus.RESOLVED
+    "REJECTED" -> ComplaintStatus.CLOSED
+    else -> ComplaintStatus.fromCode(raw)
+}
+
 private data class StatusVisual(
     val icon: ImageVector,
     val containerColor: Color,

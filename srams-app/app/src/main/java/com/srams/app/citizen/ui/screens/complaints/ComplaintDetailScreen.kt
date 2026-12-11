@@ -1,7 +1,6 @@
 package com.srams.app.citizen.ui.screens.complaints
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,13 +15,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,32 +32,47 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.srams.app.citizen.data.mock.SampleData
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import com.srams.app.BuildConfig
+import com.srams.app.citizen.di.AppContainer
+import com.srams.app.citizen.ui.components.BackendStatusChip
 import com.srams.app.citizen.ui.components.EmptyState
 import com.srams.app.citizen.ui.components.ErrorState
 import com.srams.app.citizen.ui.components.LoadingState
-import com.srams.app.citizen.ui.components.ScreenDebugState
-import com.srams.app.citizen.ui.components.StatusChip
+import com.srams.app.citizen.ui.components.PrimaryButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ComplaintDetailScreen(
     complaintId: String,
     onBack: () -> Unit,
-    initialState: ScreenDebugState = ScreenDebugState.CONTENT
+    viewModel: CitizenComplaintDetailViewModel = viewModel(
+        key = "complaint_detail_$complaintId",
+        factory = AppContainer.citizenComplaintDetailViewModelFactory(complaintId)
+    )
 ) {
-    var uiState by rememberSaveable { mutableStateOf(initialState) }
-    val complaint = SampleData.complaints.firstOrNull { it.id == complaintId }
-        ?: SampleData.complaints.first()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val imageLoader = AppContainer.citizenImageLoader(context)
+    var commentText by rememberSaveable { mutableStateOf("") }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(complaint.referenceNumber) },
+                title = {
+                    Text(
+                        uiState.complaint?.reportId?.take(12)?.uppercase()
+                            ?: complaintId.take(12).uppercase()
+                    )
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
@@ -77,90 +91,205 @@ fun ComplaintDetailScreen(
             contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            when (uiState) {
-                ScreenDebugState.LOADING -> item { LoadingState("Loading complaint details...") }
-                ScreenDebugState.ERROR -> item {
-                    ErrorState(onRetry = { uiState = ScreenDebugState.CONTENT })
+            when {
+                uiState.isLoading -> item { LoadingState("Loading complaint details...") }
+                uiState.errorMessage != null -> item {
+                    ErrorState(
+                        message = uiState.errorMessage.orEmpty(),
+                        onRetry = { viewModel.loadDetail() }
+                    )
                 }
-                ScreenDebugState.EMPTY -> item {
+                uiState.complaint == null -> item {
                     EmptyState(
                         title = "Complaint not found",
                         message = "Details for this report are unavailable right now."
                     )
                 }
-                ScreenDebugState.CONTENT -> {
+                else -> {
+                    val complaint = uiState.complaint!!
                     item {
-                        StatusChip(status = complaint.status)
+                        BackendStatusChip(backendStatus = complaint.complaintStatus)
                     }
+
                     item {
-                        Text("Photos (${complaint.photoCount})", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Photos (${complaint.attachments.size})",
+                            style = MaterialTheme.typography.titleMedium
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items((1..complaint.photoCount).toList()) { index ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.size(width = 140.dp, height = 104.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null)
-                                            Text("Photo $index", style = MaterialTheme.typography.labelMedium)
-                                        }
+                        if (complaint.attachments.isEmpty()) {
+                            Text(
+                                text = "No photographs attached.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(complaint.attachments, key = { it.attachmentId }) { att ->
+                                    val fullUrl = if (att.url.startsWith("http")) att.url else "$baseUrl${att.url}"
+                                    Surface(
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.size(width = 160.dp, height = 120.dp)
+                                    ) {
+                                        AsyncImage(
+                                            model = fullUrl,
+                                            imageLoader = imageLoader,
+                                            contentDescription = att.originalFilename,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(MaterialTheme.shapes.medium)
+                                        )
                                     }
                                 }
                             }
                         }
                     }
+
                     item {
                         Card(
                             shape = MaterialTheme.shapes.large,
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                DetailRow("Problem type", complaint.problemType.label)
-                                DetailRow("Duration", complaint.duration.label)
-                                DetailRow("Department", complaint.departmentName)
-                                DetailRow("Location", complaint.locationSummary)
+                                DetailRow("Title", complaint.title)
+                                DetailRow(
+                                    "Category",
+                                    complaint.category.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                                )
+                                DetailRow(
+                                    "Road / Location",
+                                    complaint.roadName?.takeIf { it.isNotBlank() }
+                                        ?: "Lat ${"%.5f".format(complaint.latitude)}, Lon ${"%.5f".format(complaint.longitude)}"
+                                )
+                                DetailRow("Submitted", complaint.submittedAt ?: "-")
                                 DetailRow("Description", complaint.description)
-                                DetailRow("Last updated", complaint.lastUpdated)
                             }
                         }
                     }
+
                     item {
-                        Text("Status timeline", style = MaterialTheme.typography.titleLarge)
+                        Text("Status timeline", style = MaterialTheme.typography.titleMedium)
                     }
-                    items(complaint.timeline) { entry ->
-                        Card(
-                            shape = MaterialTheme.shapes.medium,
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    if (complaint.statusHistory.isEmpty()) {
+                        item {
+                            Text(
+                                text = "No status updates recorded yet.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        items(complaint.statusHistory, key = { it.historyId }) { step ->
+                            Card(
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    StatusChip(status = entry.status)
-                                    Text(
-                                        text = entry.timestamp,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = step.newStatus.replace('_', ' '),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = step.changedAt?.take(16)?.replace('T', ' ') ?: "",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (step.remarks.isNotBlank()) {
+                                        Text(
+                                            text = step.remarks,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
                                 }
-                                Text(
-                                    text = entry.note,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
                             }
+                        }
+                    }
+
+                    item {
+                        Text("Comments (${complaint.comments.size})", style = MaterialTheme.typography.titleMedium)
+                    }
+                    if (complaint.comments.isEmpty()) {
+                        item {
+                            Text(
+                                text = "No comments yet.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        items(complaint.comments, key = { it.commentId }) { comment ->
+                            Card(
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = comment.authorName.ifBlank { comment.authorType },
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                        Text(
+                                            text = comment.createdAt?.take(16)?.replace('T', ' ') ?: "",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(text = comment.message, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = commentText,
+                                onValueChange = {
+                                    commentText = it
+                                    viewModel.clearCommentError()
+                                },
+                                label = { Text("Add a comment") },
+                                enabled = !uiState.isPostingComment,
+                                isError = uiState.commentError != null,
+                                supportingText = uiState.commentError?.let { { Text(it) } },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            PrimaryButton(
+                                text = if (uiState.isPostingComment) "Posting..." else "Post comment",
+                                enabled = !uiState.isPostingComment,
+                                onClick = {
+                                    viewModel.postComment(commentText) {
+                                        commentText = ""
+                                    }
+                                }
+                            )
                         }
                     }
                 }

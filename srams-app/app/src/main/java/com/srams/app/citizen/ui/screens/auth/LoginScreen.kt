@@ -31,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.srams.app.citizen.di.AppContainer
 import com.srams.app.citizen.ui.components.PrimaryButton
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -38,18 +41,24 @@ import com.srams.app.citizen.ui.components.PrimaryButton
 fun LoginScreen(
     onBack: () -> Unit,
     onLoginValid: () -> Unit,
-    onGoToRegister: () -> Unit
+    onGoToRegister: () -> Unit,
+    viewModel: CitizenLoginViewModel = viewModel(factory = AppContainer.citizenLoginViewModelFactory)
 ) {
-    var contact by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var submittedOnce by rememberSaveable { mutableStateOf(false) }
 
-    val contactError = if (submittedOnce && !isValidEmailOrPhone(contact)) {
-        "Enter a valid email address or 10-digit mobile number."
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val localEmailError = if (submittedOnce && !isValidEmail(email)) {
+        "Enter a valid email address."
     } else null
-    val passwordError = if (submittedOnce && password.length < 6) {
-        "Password must be at least 6 characters."
+    val localPasswordError = if (submittedOnce && password.isEmpty()) {
+        "Enter your password."
     } else null
+
+    val emailError = uiState.fieldErrors["email"] ?: localEmailError
+    val passwordError = uiState.fieldErrors["password"] ?: localPasswordError
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -60,7 +69,7 @@ fun LoginScreen(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, enabled = !uiState.isLoading) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 }
@@ -81,17 +90,21 @@ fun LoginScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Sign in with your email or phone number to view and submit road reports.",
+                text = "Sign in with your email to view and submit road reports.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             OutlinedTextField(
-                value = contact,
-                onValueChange = { contact = it },
-                label = { Text("Email or phone number") },
-                isError = contactError != null,
-                supportingText = contactError?.let { { Text(it) } },
+                value = email,
+                onValueChange = {
+                    email = it
+                    viewModel.clearFieldError("email")
+                },
+                label = { Text("Email") },
+                enabled = !uiState.isLoading,
+                isError = emailError != null,
+                supportingText = emailError?.let { { Text(it) } },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth()
@@ -99,8 +112,12 @@ fun LoginScreen(
 
             OutlinedTextField(
                 value = password,
-                onValueChange = { password = it },
+                onValueChange = {
+                    password = it
+                    viewModel.clearFieldError("password")
+                },
                 label = { Text("Password") },
+                enabled = !uiState.isLoading,
                 isError = passwordError != null,
                 supportingText = passwordError?.let { { Text(it) } },
                 singleLine = true,
@@ -109,20 +126,34 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (uiState.errorMessage != null) {
+                Text(
+                    text = uiState.errorMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             PrimaryButton(
-                text = "Log in",
+                text = if (uiState.isLoading) "Signing in..." else "Log in",
+                enabled = !uiState.isLoading,
                 onClick = {
                     submittedOnce = true
-                    if (isValidEmailOrPhone(contact) && password.length >= 6) {
-                        onLoginValid()
+                    if (isValidEmail(email) && password.isNotEmpty()) {
+                        viewModel.login(
+                            email = email,
+                            password = password,
+                            onSuccess = onLoginValid
+                        )
                     }
                 }
             )
 
             TextButton(
                 onClick = onGoToRegister,
+                enabled = !uiState.isLoading,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("New here? Create a citizen account")
@@ -131,9 +162,14 @@ fun LoginScreen(
     }
 }
 
+internal fun isValidEmail(input: String): Boolean {
+    val trimmed = input.trim()
+    val emailRegex = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    return emailRegex.matches(trimmed)
+}
+
 internal fun isValidEmailOrPhone(input: String): Boolean {
     val trimmed = input.trim()
-    val emailRegex = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     val digits = trimmed.filter { it.isDigit() }
-    return emailRegex.matches(trimmed) || digits.length >= 10
+    return isValidEmail(trimmed) || digits.length >= 10
 }

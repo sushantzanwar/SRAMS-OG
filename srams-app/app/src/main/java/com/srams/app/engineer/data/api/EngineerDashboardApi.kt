@@ -8,6 +8,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import retrofit2.HttpException
 import retrofit2.http.GET
+import retrofit2.http.PATCH
+import retrofit2.http.Path
 
 @Serializable
 data class EngineerInspectionDto(
@@ -46,12 +48,23 @@ data class EngineerNotificationsResponse(
     @SerialName("unread_count") val unreadCount: Int = 0
 )
 
+@Serializable
+data class EngineerNotificationMutationResponse(
+    val success: Boolean = false
+)
+
 interface EngineerDashboardApi {
     @GET("api/engineer/inspections")
     suspend fun listInspections(): EngineerInspectionsListResponse
 
     @GET("api/engineer/notifications")
     suspend fun listNotifications(): EngineerNotificationsResponse
+
+    @PATCH("api/engineer/notifications/{notificationId}/read")
+    suspend fun markNotificationRead(@Path("notificationId") notificationId: String): EngineerNotificationMutationResponse
+
+    @PATCH("api/engineer/notifications/read-all")
+    suspend fun markAllNotificationsRead(): EngineerNotificationMutationResponse
 }
 
 sealed interface ApiListResult<out T> {
@@ -112,6 +125,22 @@ object EngineerDashboardClient {
             } else ApiListResult.Failure("Unable to load notifications.")
         } catch (_: Exception) {
             ApiListResult.Failure("Unable to load notifications.")
+        }
+    }
+
+    suspend fun markNotificationRead(notificationId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            api.markNotificationRead(notificationId).success
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun markAllNotificationsRead(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            api.markAllNotificationsRead().success
+        } catch (_: Exception) {
+            false
         }
     }
 }

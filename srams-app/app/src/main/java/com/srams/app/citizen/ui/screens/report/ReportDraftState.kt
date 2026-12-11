@@ -6,13 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.srams.app.citizen.data.mock.ProblemDuration
 import com.srams.app.citizen.data.mock.ProblemType
-import com.srams.app.citizen.data.mock.SampleData
 
 /**
  * In-memory UI state for the report wizard; photo paths are persisted in ReportDraftStore.
  */
 class ReportDraftState {
-    var departmentName by mutableStateOf(SampleData.departments.first().name)
+    var departmentName by mutableStateOf("")
     val photos = mutableStateListOf<String>()
     var problemType by mutableStateOf<ProblemType?>(ProblemType.POTHOLE)
     var duration by mutableStateOf<ProblemDuration?>(ProblemDuration.ONE_TO_SEVEN_DAYS)

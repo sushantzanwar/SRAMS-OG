@@ -18,8 +18,21 @@ class EngineerProfileViewModel : ViewModel() {
     private val _unauthorized = MutableStateFlow(false)
     val unauthorized: StateFlow<Boolean> = _unauthorized.asStateFlow()
 
+    private val _isLoggingOut = MutableStateFlow(false)
+    val isLoggingOut: StateFlow<Boolean> = _isLoggingOut.asStateFlow()
+
     init {
         loadProfile()
+    }
+
+    fun logout(onComplete: () -> Unit) {
+        if (_isLoggingOut.value) return
+        _isLoggingOut.value = true
+        viewModelScope.launch {
+            EngineerAuthClient.logout()
+            _isLoggingOut.value = false
+            onComplete()
+        }
     }
 
     fun loadProfile() {

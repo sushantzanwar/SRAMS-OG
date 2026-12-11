@@ -131,7 +131,11 @@ fun DepartmentSelectionScreen(
                     PrimaryButton(
                         text = "Confirm & continue",
                         enabled = uiState.canConfirm,
-                        onClick = { onConfirmDepartment(selectedDepartment) }
+                        onClick = {
+                            val chosen = uiState.selectedBody?.name?.takeIf { it.isNotBlank() }
+                                ?: selectedDepartment
+                            onConfirmDepartment(chosen)
+                        }
                     )
                 }
             }

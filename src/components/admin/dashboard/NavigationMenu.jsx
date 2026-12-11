@@ -15,6 +15,12 @@ export const DASHBOARD_NAVIGATION_ITEMS = [
     path: '/admin/engineers'
   },
   {
+    id: 'citizens',
+    label: 'Our Citizens',
+    icon: 'engineers',
+    path: '/admin/citizens'
+  },
+  {
     id: 'inspections',
     label: 'Inspections',
     icon: 'clipboard',
@@ -28,7 +34,8 @@ export const DASHBOARD_NAVIGATION_ITEMS = [
   {
     id: 'complaints',
     label: 'Complaints',
-    icon: 'complaints'
+    icon: 'complaints',
+    path: '/admin/complaints'
   },
   {
     id: 'reports-analytics',

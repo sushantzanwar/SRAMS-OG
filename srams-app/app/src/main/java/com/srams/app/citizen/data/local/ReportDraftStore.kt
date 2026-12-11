@@ -21,6 +21,7 @@ import java.util.UUID
 private val Context.reportDraftDataStore by preferencesDataStore(name = "srams_report_draft")
 private val KEY_DRAFT_PHOTO_PATHS = stringPreferencesKey("draft_photo_paths")
 private val KEY_REPORT_UUID = stringPreferencesKey("draft_report_uuid")
+private val KEY_DEPARTMENT_NAME = stringPreferencesKey("draft_department_name")
 private val KEY_PROBLEM_TYPE = stringPreferencesKey("draft_problem_type")
 private val KEY_PROBLEM_DURATION = stringPreferencesKey("draft_problem_duration")
 private val KEY_DESCRIPTION = stringPreferencesKey("draft_description")
@@ -41,9 +42,8 @@ class ReportDraftStore(private val appContext: Context) {
     val draftFlow: Flow<ReportDraft> = appContext.reportDraftDataStore.data.map { prefs ->
         ReportDraft(
             reportUuid = prefs[KEY_REPORT_UUID].orEmpty(),
-            // Stage 6 fills departmentId and departmentName once GET /api/departments is wired
             departmentId = null,
-            departmentName = null,
+            departmentName = prefs[KEY_DEPARTMENT_NAME],
             photoPaths = decodeList(prefs[KEY_DRAFT_PHOTO_PATHS]).filter { File(it).exists() },
             problemType = prefs[KEY_PROBLEM_TYPE]?.let { code ->
                 ProblemType.entries.firstOrNull { it.code == code }
@@ -67,6 +67,10 @@ class ReportDraftStore(private val appContext: Context) {
                 prefs[KEY_REPORT_UUID] = UUID.randomUUID().toString()
             }
         }
+    }
+
+    suspend fun updateDepartment(departmentName: String) {
+        appContext.reportDraftDataStore.edit { it[KEY_DEPARTMENT_NAME] = departmentName }
     }
 
     suspend fun updateProblemType(type: ProblemType) {

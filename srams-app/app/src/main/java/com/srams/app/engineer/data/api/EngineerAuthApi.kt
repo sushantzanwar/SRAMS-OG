@@ -71,6 +71,12 @@ interface EngineerAuthApi {
     @POST("api/engineer/auth/login")
     suspend fun login(@Body request: EngineerLoginRequest): EngineerLoginResponse
 
+    @retrofit2.http.GET("api/engineer/auth/me")
+    suspend fun me(): EngineerLoginResponse
+
+    @POST("api/engineer/auth/logout")
+    suspend fun logout(): EngineerLoginResponse
+
     @retrofit2.http.GET("api/engineer/details")
     suspend fun details(): EngineerLoginResponse
 }
@@ -106,6 +112,10 @@ private class InMemoryCookieJar : CookieJar {
         val now = System.currentTimeMillis()
         return store[url.host].orEmpty().filter { it.expiresAt >= now }
     }
+
+    fun clear() {
+        store.clear()
+    }
 }
 
 private class CsrfInterceptor : Interceptor {
@@ -130,9 +140,10 @@ sealed interface EngineerLoginResult {
 
 object EngineerAuthClient {
     private val json = Json { ignoreUnknownKeys = true }
+    private val cookieJar = InMemoryCookieJar()
 
     private val okHttpClient = OkHttpClient.Builder()
-        .cookieJar(InMemoryCookieJar())
+        .cookieJar(cookieJar)
         .addInterceptor(CsrfInterceptor())
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -174,6 +185,39 @@ object EngineerAuthClient {
                 EngineerLoginResult.Failure("Unable to log in right now. Please try again.")
             }
         }
+
+    suspend fun restoreSession(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val res = api.me()
+            if (res.success && res.authenticated && res.engineer != null) {
+                EngineerSessionStore.update(res.csrfToken, res.engineer)
+                true
+            } else {
+                EngineerSessionStore.clear()
+                cookieJar.clear()
+                false
+            }
+        } catch (_: Exception) {
+            EngineerSessionStore.clear()
+            cookieJar.clear()
+            false
+        }
+    }
+
+    suspend fun logout(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (EngineerSessionStore.csrfToken.isNotBlank()) {
+                api.logout()
+            }
+            EngineerSessionStore.clear()
+            cookieJar.clear()
+            true
+        } catch (_: Exception) {
+            EngineerSessionStore.clear()
+            cookieJar.clear()
+            false
+        }
+    }
 
     suspend fun fetchDetails(): EngineerDetailsResult = withContext(Dispatchers.IO) {
         try {

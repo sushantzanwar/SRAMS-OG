@@ -13,6 +13,8 @@ import AdminDashboard from './pages/admin/AdminDashboard.jsx';
 import AdminInspections from './pages/admin/AdminInspections.jsx';
 import AdminInspectionDetail from './pages/admin/AdminInspectionDetail.jsx';
 import AdminScheduleInspection from './pages/admin/AdminScheduleInspection.jsx';
+import AdminCitizens from './pages/admin/AdminCitizens.jsx';
+import AdminComplaints from './pages/admin/AdminComplaints.jsx';
 import EngineerManagement from './pages/admin/EngineerManagement.jsx';
 import EngineerLogin from './pages/engineer/EngineerLogin.jsx';
 import EngineerDashboard from './pages/engineer/EngineerDashboard.jsx';
@@ -75,6 +77,22 @@ function AppRoutes() {
     return (
       <ProtectedAdminRoute>
         <EngineerManagement />
+      </ProtectedAdminRoute>
+    );
+  }
+
+  if (pathname === '/admin/citizens') {
+    return (
+      <ProtectedAdminRoute>
+        <AdminCitizens />
+      </ProtectedAdminRoute>
+    );
+  }
+
+  if (pathname === '/admin/complaints') {
+    return (
+      <ProtectedAdminRoute>
+        <AdminComplaints />
       </ProtectedAdminRoute>
     );
   }

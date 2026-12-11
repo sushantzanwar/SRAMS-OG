@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +17,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -44,6 +46,7 @@ fun EngineerProfileScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val unauthorized by viewModel.unauthorized.collectAsStateWithLifecycle()
+    val isLoggingOut by viewModel.isLoggingOut.collectAsStateWithLifecycle()
 
     LaunchedEffect(unauthorized) {
         if (unauthorized) onUnauthorized()
@@ -115,6 +118,20 @@ fun EngineerProfileScreen(
                         "Joining Date" to eng.joiningDate.ifBlank { "Not available" },
                         "Qualification" to eng.qualification.ifBlank { "Not available" }
                     ))
+
+                    OutlinedButton(
+                        onClick = { viewModel.logout(onComplete = onUnauthorized) },
+                        enabled = !isLoggingOut,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                    ) {
+                        Text(
+                            text = if (isLoggingOut) "Logging out..." else "Log out",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }

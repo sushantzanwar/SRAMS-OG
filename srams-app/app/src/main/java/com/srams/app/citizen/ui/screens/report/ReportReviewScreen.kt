@@ -39,9 +39,11 @@ fun ReportReviewScreen(
     onEditDepartment: () -> Unit,
     onEditPhotos: () -> Unit,
     onEditDetails: () -> Unit,
-    onEditLocation: () -> Unit
+    onEditLocation: () -> Unit,
+    onSubmitSuccess: (String) -> Unit
 ) {
     val draft by viewModel.draft.collectAsStateWithLifecycle()
+    val submitState by viewModel.submitUiState.collectAsStateWithLifecycle()
     val validationErrors = Validators.reviewValidationErrors(draft)
 
     Scaffold(
@@ -142,10 +144,23 @@ fun ReportReviewScreen(
                 }
             }
 
+            if (submitState.errorMessage != null) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                ) {
+                    Text(
+                        text = submitState.errorMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
             PrimaryButton(
-                text = "Submission available in the next stage",
-                enabled = false,
-                onClick = {}
+                text = if (submitState.isSubmitting) "Submitting report..." else "Submit report",
+                enabled = validationErrors.isEmpty() && !submitState.isSubmitting,
+                onClick = { viewModel.submitReport(onSuccess = onSubmitSuccess) }
             )
         }
     }

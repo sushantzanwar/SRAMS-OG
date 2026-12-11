@@ -1,17 +1,22 @@
 package com.srams.app.engineer.ui.screens.form
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.srams.app.citizen.location.DeviceLocationProvider
+import com.srams.app.citizen.util.AppResult
+import com.srams.app.engineer.data.api.EngineerAuthClient
+import com.srams.app.engineer.data.api.EngineerDetailsResult
 import com.srams.app.engineer.data.api.EngineerSessionStore
 import com.srams.app.engineer.data.mock.InspectionFormState
 import com.srams.app.engineer.data.mock.InspectionOptions
 import com.srams.app.engineer.data.mock.InspectionPhotoItem
-import com.srams.app.engineer.data.mock.MockEngineerData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 class InspectionFormViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(InspectionFormState())
@@ -28,7 +33,6 @@ class InspectionFormViewModel : ViewModel() {
         initializedKey = key
 
         val liveEng = EngineerSessionStore.engineer
-        val profile = MockEngineerData.profile
         val cleanAssignmentId = assignmentId?.trim()?.takeIf { it.isNotBlank() }
         val cleanDraftId = draftId?.trim()?.takeIf { it.isNotBlank() }
 
@@ -36,12 +40,31 @@ class InspectionFormViewModel : ViewModel() {
             inspectionId = cleanDraftId ?: "",
             assignmentId = cleanAssignmentId,
             isAssignedMode = cleanAssignmentId != null,
-            inspectionDate = "2026-12-10",
-            inspectionTime = "19:15",
-            engineerName = liveEng?.fullName?.takeIf { it.isNotBlank() } ?: profile.fullName,
-            engineerId = liveEng?.engineerId?.takeIf { it.isNotBlank() } ?: profile.engineerId,
-            departmentName = liveEng?.departmentName?.takeIf { it.isNotBlank() } ?: profile.departmentName
+            inspectionDate = "",
+            inspectionTime = "",
+            engineerName = liveEng?.fullName.orEmpty(),
+            engineerId = liveEng?.engineerId.orEmpty(),
+            departmentName = liveEng?.departmentName.orEmpty()
         )
+
+        if (liveEng == null) {
+            viewModelScope.launch {
+                when (val details = EngineerAuthClient.fetchDetails()) {
+                    is EngineerDetailsResult.Success -> {
+                        val eng = details.profile
+                        _uiState.update {
+                            it.copy(
+                                engineerName = eng.fullName,
+                                engineerId = eng.engineerId,
+                                departmentName = eng.departmentName
+                            )
+                        }
+                    }
+                    is EngineerDetailsResult.Unauthorized -> _unauthorized.value = true
+                    is EngineerDetailsResult.Failure -> Unit
+                }
+            }
+        }
 
         if (cleanDraftId != null) {
             viewModelScope.launch {
@@ -64,6 +87,41 @@ class InspectionFormViewModel : ViewModel() {
     fun updateRoadLocation(value: String) = updateField("road_location") { it.copy(roadLocation = value) }
     fun updateAdditionalLocation(value: String) =
         updateField("additional_location_details") { it.copy(additionalLocationDetails = value) }
+
+    fun captureActualGps(context: Context) {
+        if (_uiState.value.isFetchingGps) return
+        _uiState.update { it.copy(isFetchingGps = true, gpsError = null) }
+        val provider = DeviceLocationProvider(context.applicationContext)
+        viewModelScope.launch {
+            when (val res = provider.fetchCurrentLocation()) {
+                is AppResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isFetchingGps = false,
+                            gpsError = null,
+                            actualLatitude = res.data.latitude,
+                            actualLongitude = res.data.longitude,
+                            actualGpsAccuracyM = res.data.accuracyM,
+                            actualLocationCapturedAt = Instant.now().toString(),
+                            actualLocationSource = "gps"
+                        )
+                    }
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(isFetchingGps = false, gpsError = res.message) }
+                }
+            }
+        }
+    }
+
+    fun onGpsPermissionDenied() {
+        _uiState.update {
+            it.copy(
+                isFetchingGps = false,
+                gpsError = "Location permission denied. Enable GPS permission to capture field coordinates."
+            )
+        }
+    }
 
     fun setDamagePresent(present: Boolean) = _uiState.update { it.withDamagePresent(present) }
     fun toggleDamageType(type: String) = _uiState.update { it.withToggledDamageType(type) }
