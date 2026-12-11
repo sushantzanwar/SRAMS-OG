@@ -3018,6 +3018,234 @@ def list_jurisdiction_maintenance():
     )
 
 
+def _priority_from_rps_score(score: float) -> str:
+    if score >= 75.0:
+        return "critical"
+    if score >= 55.0:
+        return "high"
+    if score >= 30.0:
+        return "medium"
+    return "low"
+
+
+_CONDITION_SEVERITY_RANK = {"red": 3, "yellow": 2, "green": 1}
+
+
+@bp.get("/gis/repair-priority")
+def list_jurisdiction_repair_priority():
+    """Admin/Civil Engineer repair priority list grouped by parent road, sorted by max RPS descending."""
+    db = _db_session_or_error()
+    if db is None:
+        return _err(503, "SERVICE_UNAVAILABLE", "GIS database is not configured.")
+
+    try:
+        principal = _require_staff_principal(("administration", "civil_engineer"))
+    except AuthError as exc:
+        return _err(exc.status, exc.code, exc.message)
+
+    allowed = principal.get("authorized_region_ids") or []
+    if not allowed:
+        return _ok(
+            {
+                "items": [],
+                "counts": {"critical": 0, "high": 0, "medium": 0, "low": 0},
+                "total": 0,
+                "total_roads": 0,
+                "limit": 50,
+                "offset": 0,
+                "authorized_jurisdiction": principal.get("governing_body_name"),
+            }
+        )
+
+    try:
+        limit = min(max(int(request.args.get("limit", "50")), 1), 200)
+        offset = max(int(request.args.get("offset", "0")), 0)
+    except ValueError:
+        return _err(400, "INVALID_PAGINATION", "Invalid limit or offset.")
+
+    with db.session() as session:
+        base_filters = [
+            RoadSegment.active.is_(True),
+            RoadSegment.network_layer == "motorable",
+            RoadSegment.maintenance_priority != "unassessed",
+            RoadSegment.condition != "grey",
+            RoadSegment.maintenance_priority_score.is_not(None),
+            or_(
+                RoadSegment.country_region_id.in_(allowed),
+                RoadSegment.state_region_id.in_(allowed),
+                RoadSegment.district_region_id.in_(allowed),
+                RoadSegment.subdistrict_region_id.in_(allowed),
+                RoadSegment.municipality_region_id.in_(allowed),
+            ),
+        ]
+
+        seg_rows = session.execute(
+            select(
+                RoadSegment.segment_id,
+                RoadSegment.road_id,
+                RoadSegment.road_name,
+                RoadSegment.road_ref,
+                RoadSegment.highway,
+                RoadSegment.condition,
+                RoadSegment.maintenance_priority_score,
+                RoadCorridor.road_name.label("corridor_road_name"),
+            )
+            .outerjoin(RoadCorridor, RoadSegment.road_id == RoadCorridor.road_id)
+            .where(*base_filters)
+            .order_by(
+                RoadSegment.maintenance_priority_score.desc(),
+                RoadSegment.segment_id.asc(),
+            )
+        ).all()
+
+        road_groups: Dict[str, Dict[str, Any]] = {}
+        for (
+            seg_id,
+            rid,
+            seg_road_name,
+            seg_road_ref,
+            highway,
+            seg_cond,
+            seg_score,
+            corridor_road_name,
+        ) in seg_rows:
+            score_val = float(seg_score)
+            cond_val = str(seg_cond or "").strip().lower()
+            if cond_val not in _CONDITION_SEVERITY_RANK:
+                continue
+
+            if rid:
+                group_key = str(rid)
+                out_road_id = str(rid)
+            else:
+                fallback_label = str(seg_road_name or seg_road_ref or seg_id).strip()
+                group_key = f"unlinked:{fallback_label.lower()}"
+                out_road_id = group_key
+
+            display_name = (
+                corridor_road_name
+                or seg_road_name
+                or seg_road_ref
+                or f"Road {out_road_id[:8]}"
+            )
+
+            existing = road_groups.get(group_key)
+            if existing is None:
+                road_groups[group_key] = {
+                    "road_id": out_road_id,
+                    "has_corridor_id": bool(rid),
+                    "road_name": display_name,
+                    "road_ref": seg_road_ref,
+                    "highway": highway,
+                    "priority_score": round(score_val, 2),
+                    "condition": cond_val,
+                    "assessed_segment_count": 1,
+                    "worst_segment_id": seg_id,
+                }
+            else:
+                existing["assessed_segment_count"] += 1
+                if score_val > existing["priority_score"] or (
+                    score_val == existing["priority_score"] and str(seg_id) < str(existing["worst_segment_id"])
+                ):
+                    existing["priority_score"] = round(score_val, 2)
+                    existing["worst_segment_id"] = seg_id
+                if _CONDITION_SEVERITY_RANK[cond_val] > _CONDITION_SEVERITY_RANK[existing["condition"]]:
+                    existing["condition"] = cond_val
+
+        counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+        grouped_list = list(road_groups.values())
+        for road_entry in grouped_list:
+            prio = _priority_from_rps_score(road_entry["priority_score"])
+            road_entry["maintenance_priority"] = prio
+            counts[prio] += 1
+
+        grouped_list.sort(
+            key=lambda r: (-float(r["priority_score"]), str(r["road_id"]))
+        )
+        total_roads = len(grouped_list)
+        page_roads = grouped_list[offset : offset + limit]
+
+        worst_seg_ids = [r["worst_segment_id"] for r in page_roads]
+        corridor_ids = [r["road_id"] for r in page_roads if r["has_corridor_id"]]
+
+        worst_seg_map: Dict[str, RoadSegment] = {}
+        if worst_seg_ids:
+            for seg in (
+                session.execute(select(RoadSegment).where(RoadSegment.segment_id.in_(worst_seg_ids)))
+                .scalars()
+                .all()
+            ):
+                worst_seg_map[seg.segment_id] = seg
+
+        total_seg_counts: Dict[str, int] = {}
+        if corridor_ids:
+            for cid, cnt in session.execute(
+                select(RoadSegment.road_id, func.count())
+                .where(
+                    RoadSegment.road_id.in_(corridor_ids),
+                    RoadSegment.active.is_(True),
+                    RoadSegment.network_layer == "motorable",
+                )
+                .group_by(RoadSegment.road_id)
+            ).all():
+                if cid:
+                    total_seg_counts[str(cid)] = int(cnt or 0)
+
+        items = []
+        for road_entry in page_roads:
+            worst_seg = worst_seg_map.get(road_entry["worst_segment_id"])
+            rps: Dict[str, Any] = {}
+            has_ai = False
+            ai_count = 0
+            citizen_count = 0
+            verified = False
+            if worst_seg is not None:
+                rhi = compute_segment_rhi_breakdown(session, worst_seg)
+                rps = rhi.get("rps_breakdown") or {}
+                ai_count = int(rhi.get("ai_detection_count") or 0)
+                citizen_count = int(rhi.get("citizen_report_count") or 0)
+                verified = bool(rhi.get("verified_by_engineer"))
+                has_ai = ai_count > 0
+
+            items.append(
+                {
+                    "road_id": road_entry["road_id"],
+                    "road_name": road_entry["road_name"],
+                    "road_ref": road_entry["road_ref"],
+                    "highway": road_entry["highway"],
+                    "condition": road_entry["condition"],
+                    "maintenance_priority": road_entry["maintenance_priority"],
+                    "priority_score": road_entry["priority_score"],
+                    "assessed_segment_count": road_entry["assessed_segment_count"],
+                    "total_segment_count": (
+                        total_seg_counts.get(road_entry["road_id"], road_entry["assessed_segment_count"])
+                        if road_entry["has_corridor_id"]
+                        else road_entry["assessed_segment_count"]
+                    ),
+                    "worst_segment_id": road_entry["worst_segment_id"],
+                    "rps_breakdown": rps,
+                    "engineer_score_e": rps.get("engineer_score_e"),
+                    "model_severity_m": rps.get("model_severity_m") if has_ai else None,
+                    "public_report_score_u": rps.get("public_report_score_u"),
+                    "ai_detection_count": ai_count,
+                    "citizen_report_count": citizen_count,
+                    "verified_by_engineer": verified,
+                }
+            )
+
+    return _ok(
+        {
+            "items": items,
+            "counts": counts,
+            "total": total_roads,
+            "total_roads": total_roads,
+            "limit": limit,
+            "offset": offset,
+            "authorized_jurisdiction": principal.get("governing_body_name"),
+        }
+    )
+
+
 @bp.get("/maintenance/<action_id>/evidence")
 def get_maintenance_evidence_preview(action_id: str):
     """Serve ONLY EXIF-stripped, face/plate-redacted inspection evidence JPEG."""

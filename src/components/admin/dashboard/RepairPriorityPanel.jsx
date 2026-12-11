@@ -1,7 +1,15 @@
 import React from 'react';
 import RepairPriorityTable from './RepairPriorityTable.jsx';
 
-export default function RepairPriorityPanel({ records = [], onSelectRecord }) {
+export default function RepairPriorityPanel({
+  records = [],
+  totalRoads = 0,
+  loading = false,
+  error = '',
+  onSelectRecord,
+}) {
+  const showTopCaption = !loading && !error && records.length > 0 && totalRoads > records.length;
+
   return (
     <section
       className="srams-workspace-card srams-priority-panel"
@@ -13,7 +21,18 @@ export default function RepairPriorityPanel({ records = [], onSelectRecord }) {
         </h2>
       </div>
 
-      <RepairPriorityTable records={records} onSelectRecord={onSelectRecord} />
+      {showTopCaption && (
+        <p className="srams-drawer-muted" style={{ margin: '0 0 0.5rem 0', fontSize: '0.82rem' }}>
+          Showing top {records.length} of {totalRoads} roads
+        </p>
+      )}
+
+      <RepairPriorityTable
+        records={records}
+        loading={loading}
+        error={error}
+        onSelectRecord={onSelectRecord}
+      />
     </section>
   );
 }

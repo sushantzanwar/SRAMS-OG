@@ -154,6 +154,7 @@ class InspectionFormViewModel : ViewModel() {
 
     fun onOpenSubmitConfirm() {
         val state = _uiState.value
+        if (state.isSubmitting || state.submittedInspectionId != null) return
         val allErrors = InspectionFormValidator.validateAll(state)
         if (allErrors.isNotEmpty()) {
             _uiState.update {
@@ -176,7 +177,7 @@ class InspectionFormViewModel : ViewModel() {
 
     fun onConfirmSubmit() {
         val snapshot = _uiState.value
-        if (snapshot.isSavingDraft || snapshot.isUploadingPhotos || snapshot.isSubmitting) return
+        if (snapshot.isSavingDraft || snapshot.isUploadingPhotos || snapshot.isSubmitting || snapshot.submittedInspectionId != null) return
         val allErrors = InspectionFormValidator.validateAll(snapshot)
         if (allErrors.isNotEmpty()) {
             _uiState.update {
@@ -235,7 +236,7 @@ class InspectionFormViewModel : ViewModel() {
     // Website source: src/pages/engineer/NewInspection.jsx lines 421-424
     fun onSaveDraft() {
         val snapshot = _uiState.value
-        if (snapshot.isSavingDraft || snapshot.isUploadingPhotos || snapshot.isSubmitting) return
+        if (snapshot.isSavingDraft || snapshot.isUploadingPhotos || snapshot.isSubmitting || snapshot.submittedInspectionId != null) return
         _uiState.update { it.copy(isSavingDraft = true, bannerMessage = null, bannerIsError = false) }
         viewModelScope.launch {
             InspectionFormSync.saveDraftAndPhotos(_uiState) { _unauthorized.value = true }

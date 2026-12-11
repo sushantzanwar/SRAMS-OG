@@ -91,6 +91,12 @@ fun NavGraphBuilder.engineerNavGraph(navController: NavHostController) {
                     assignmentId = backStackEntry.arguments?.getString("assignmentId"),
                     draftId = backStackEntry.arguments?.getString("draftId"),
                     onBack = { navController.popBackStack() },
+                    onDoneSuccess = {
+                        navController.popBackStack()
+                        navController.navigate(EngineerRoutes.INSPECTIONS_LIST) {
+                            launchSingleTop = true
+                        }
+                    },
                     onUnauthorized = {
                         navController.navigate(EngineerRoutes.LOGIN) {
                             popUpTo(EngineerRoutes.DASHBOARD) { inclusive = true }

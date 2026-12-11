@@ -17,6 +17,7 @@ import {
   fetchParentRoads,
   fetchRoadSegmentDetail,
   fetchSegmentReports,
+  fetchRepairPriority,
   searchRoadSegments,
   sramsGisClient,
 } from '../../services/gisService.js';
@@ -75,8 +76,16 @@ export default function AdminDashboard() {
   const [flyToTarget, setFlyToTarget] = useState(null);
   const [gisSummary, setGisSummary] = useState(null);
   const [activeCoverageRegions, setActiveCoverageRegions] = useState([]);
-  const [maintenanceItems, setMaintenanceItems] = useState([]);
-  const [priorityFallbackItems, setPriorityFallbackItems] = useState([]);
+  const [priorityItems, setPriorityItems] = useState([]);
+  const [priorityTotalRoads, setPriorityTotalRoads] = useState(0);
+  const [priorityCounts, setPriorityCounts] = useState({
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+  });
+  const [priorityLoading, setPriorityLoading] = useState(false);
+  const [priorityError, setPriorityError] = useState('');
   const [jurisdictionReports, setJurisdictionReports] = useState([]);
   const [assignedEngineers, setAssignedEngineers] = useState([]);
   const [showReportsLayer, setShowReportsLayer] = useState(true);
@@ -127,10 +136,12 @@ export default function AdminDashboard() {
 
   const refreshDashboardTelemetry = useCallback(async () => {
     if (!user?.department_id) return;
-    const [summaryRes, coverageRes, maintRes, reportsRes] = await Promise.all([
+    setPriorityLoading(true);
+    setPriorityError('');
+    const [summaryRes, coverageRes, priorityRes, reportsRes] = await Promise.all([
       fetchGisSummary().catch(() => null),
       fetchGisCoverage().catch(() => null),
-      sramsGisClient.fetchMaintenanceQueue({ limit: 25 }).catch(() => null),
+      fetchRepairPriority({ limit: 50 }).catch((err) => ({ __error: err })),
       fetchJurisdictionReports({ limit: 50 }).catch(() => null),
     ]);
     if (summaryRes) setGisSummary(summaryRes);
@@ -139,23 +150,21 @@ export default function AdminDashboard() {
         coverageRes.regions.filter((r) => r.activation_status === 'active')
       );
     }
-    const maintList = Array.isArray(maintRes?.items) ? maintRes.items : [];
-    setMaintenanceItems(maintList);
-    setJurisdictionReports(Array.isArray(reportsRes?.items) ? reportsRes.items : []);
-
-    if (maintList.length === 0 && (summaryRes?.assessed_segments || 0) > 0) {
-      const [critRes, highRes] = await Promise.all([
-        searchRoadSegments({ priority: 'critical', groupBy: 'segment', limit: 15 }).catch(() => null),
-        searchRoadSegments({ priority: 'high', groupBy: 'segment', limit: 15 }).catch(() => null),
-      ]);
-      const merged = [
-        ...(Array.isArray(critRes?.items) ? critRes.items : []),
-        ...(Array.isArray(highRes?.items) ? highRes.items : []),
-      ];
-      setPriorityFallbackItems(merged);
-    } else {
-      setPriorityFallbackItems([]);
+    if (priorityRes?.__error) {
+      setPriorityItems([]);
+      setPriorityTotalRoads(0);
+      setPriorityCounts({ critical: 0, high: 0, medium: 0, low: 0 });
+      setPriorityError(priorityRes.__error.message || 'Unable to load repair priority.');
+    } else if (priorityRes) {
+      const items = Array.isArray(priorityRes.items) ? priorityRes.items : [];
+      setPriorityItems(items);
+      setPriorityTotalRoads(Number(priorityRes.total_roads ?? priorityRes.total ?? items.length));
+      setPriorityCounts(
+        priorityRes.counts || { critical: 0, high: 0, medium: 0, low: 0 }
+      );
     }
+    setPriorityLoading(false);
+    setJurisdictionReports(Array.isArray(reportsRes?.items) ? reportsRes.items : []);
   }, [user?.department_id]);
 
   useEffect(() => {
@@ -184,41 +193,34 @@ export default function AdminDashboard() {
   }, [user?.department_id, refreshDashboardTelemetry]);
 
   const priorityRecords = useMemo(() => {
-    const source = maintenanceItems.length > 0 ? maintenanceItems : priorityFallbackItems;
-    return source.map((item) => {
-      const priority = normalizeDashboardPriority(item.new_priority ?? item.maintenance_priority);
-      const rawCond = String(
-        item.segment_condition || item.new_condition || item.condition || 'grey'
-      ).toLowerCase();
-      return {
-        id: item.action_id || item.segment_id,
-        segmentId: item.segment_id,
-        roadName:
-          item.road_name ||
-          item.road_ref ||
-          `Segment ${String(item.segment_id || '').slice(0, 8)}`,
-        priority,
-        condition: CONDITION_LABEL_MAP[rawCond] || 'Unassessed',
-      };
-    });
-  }, [maintenanceItems, priorityFallbackItems]);
+    return priorityItems
+      .map((item) => {
+        const priority = normalizeDashboardPriority(item.maintenance_priority);
+        const rawCond = String(item.condition || 'grey').toLowerCase();
+        const rawScore = item.priority_score;
+        const parsedScore =
+          rawScore !== null && rawScore !== undefined && rawScore !== '' ? Number(rawScore) : null;
+        return {
+          id: item.road_id || item.worst_segment_id,
+          roadId: item.road_id,
+          segmentId: item.worst_segment_id,
+          roadName: item.road_name || item.road_ref || 'Unnamed Road',
+          priority,
+          priorityScore: Number.isFinite(parsedScore) ? parsedScore : null,
+          condition: CONDITION_LABEL_MAP[rawCond] || 'Unassessed',
+        };
+      })
+      .sort((a, b) => (b.priorityScore ?? -1) - (a.priorityScore ?? -1));
+  }, [priorityItems]);
 
   const countsByPriority = useMemo(() => {
-    const counts = { immediate: 0, high: 0, moderate: 0, low: 0 };
-    if (priorityRecords.length > 0) {
-      priorityRecords.forEach((rec) => {
-        if (Object.prototype.hasOwnProperty.call(counts, rec.priority)) {
-          counts[rec.priority] += 1;
-        }
-      });
-      return counts;
-    }
-    if (gisSummary) {
-      counts.high = Number(gisSummary.high_priority_segments || 0);
-      return counts;
-    }
-    return undefined;
-  }, [priorityRecords, gisSummary]);
+    return {
+      immediate: Number(priorityCounts.critical || 0),
+      high: Number(priorityCounts.high || 0),
+      moderate: Number(priorityCounts.medium || 0),
+      low: Number(priorityCounts.low || 0),
+    };
+  }, [priorityCounts]);
 
   const runRoadSearch = useCallback(
     async (queryText = '', modeOverride = null) => {
@@ -748,6 +750,9 @@ export default function AdminDashboard() {
             />
             <RepairPriorityPanel
               records={priorityRecords}
+              totalRoads={priorityTotalRoads}
+              loading={priorityLoading}
+              error={priorityError}
               onSelectRecord={(rec) =>
                 rec?.segmentId && handleSelectSegment(rec.segmentId, { clearParentRoad: true })
               }

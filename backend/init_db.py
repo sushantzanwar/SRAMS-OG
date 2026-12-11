@@ -157,6 +157,42 @@ def apply_incremental_migrations(engine) -> None:
                         )
                     )
 
+        if "ai_detection_results" in tables:
+            ai_cols = {c["name"] for c in insp.get_columns("ai_detection_results")}
+            ai_idxs = {ix["name"] for ix in insp.get_indexes("ai_detection_results")}
+            ai_migrations = (
+                ("attachment_id", "VARCHAR(36) NULL"),
+                ("image_location", "VARCHAR(255) NULL"),
+                ("segment_id", "VARCHAR(36) NULL"),
+                ("latitude", "DOUBLE NULL" if dialect == "mysql" else "FLOAT NULL"),
+                ("longitude", "DOUBLE NULL" if dialect == "mysql" else "FLOAT NULL"),
+                ("class_id", "INT NULL" if dialect == "mysql" else "INTEGER NULL"),
+                ("bounding_box", "TEXT NULL"),
+                ("area_percentage", "FLOAT NULL"),
+                ("extent", "VARCHAR(16) NULL"),
+                ("severity_score", "FLOAT NULL"),
+            )
+            for col_name, col_spec in ai_migrations:
+                if col_name not in ai_cols:
+                    conn.execute(
+                        text(f"ALTER TABLE ai_detection_results ADD COLUMN {col_name} {col_spec}")
+                    )
+                    logger.info("Added ai_detection_results.%s column", col_name)
+            if "ix_ai_detection_results_attachment" not in ai_idxs:
+                conn.execute(
+                    text(
+                        "CREATE INDEX ix_ai_detection_results_attachment "
+                        "ON ai_detection_results (attachment_id)"
+                    )
+                )
+            if "ix_ai_detection_results_segment" not in ai_idxs:
+                conn.execute(
+                    text(
+                        "CREATE INDEX ix_ai_detection_results_segment "
+                        "ON ai_detection_results (segment_id)"
+                    )
+                )
+
 
 def inspect_pending_migrations(url=None, connect_args=None) -> dict:
     """

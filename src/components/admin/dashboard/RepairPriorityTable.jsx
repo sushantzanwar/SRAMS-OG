@@ -24,7 +24,12 @@ export function PriorityBadge({ priority }) {
   );
 }
 
-export default function RepairPriorityTable({ records = [], onSelectRecord }) {
+export default function RepairPriorityTable({
+  records = [],
+  loading = false,
+  error = '',
+  onSelectRecord,
+}) {
   const isInteractive = typeof onSelectRecord === 'function';
 
   return (
@@ -44,20 +49,52 @@ export default function RepairPriorityTable({ records = [], onSelectRecord }) {
           </tr>
         </thead>
         <tbody>
-          {records.length > 0 ? (
-            records.map((record) => (
-              <tr
-                key={record.id || record.roadName}
-                className={isInteractive ? 'is-selectable' : undefined}
-                onClick={isInteractive ? () => onSelectRecord(record) : undefined}
-              >
-                <td className="col-road-name">{record.roadName}</td>
-                <td className="col-road-priority">
-                  <PriorityBadge priority={record.priority} />
-                </td>
-                <td className="col-road-condition">{record.condition}</td>
-              </tr>
-            ))
+          {loading ? (
+            <tr className="srams-priority-empty-row">
+              <td colSpan={3}>
+                <div className="srams-priority-empty-state">
+                  <p className="srams-priority-empty-title">Loading repair priority...</p>
+                </div>
+              </td>
+            </tr>
+          ) : error ? (
+            <tr className="srams-priority-empty-row">
+              <td colSpan={3}>
+                <div className="srams-priority-empty-state">
+                  <p className="srams-priority-empty-title">Unable to load repair priority</p>
+                  <p className="srams-priority-empty-desc">{error}</p>
+                </div>
+              </td>
+            </tr>
+          ) : records.length > 0 ? (
+            records.map((record) => {
+              const rawScore = record.priority_score ?? record.priorityScore;
+              const numericScore = rawScore !== null && rawScore !== undefined && rawScore !== ''
+                ? Number(rawScore)
+                : NaN;
+              const hasScore = Number.isFinite(numericScore);
+              return (
+                <tr
+                  key={record.id || record.roadName}
+                  className={isInteractive ? 'is-selectable' : undefined}
+                  onClick={isInteractive ? () => onSelectRecord(record) : undefined}
+                >
+                  <td className="col-road-name">{record.roadName}</td>
+                  <td className="col-road-priority">
+                    <PriorityBadge priority={record.priority} />
+                    {hasScore && (
+                      <span
+                        className="priority-score-value"
+                        style={{ marginLeft: '0.45rem', fontSize: '0.82rem', fontWeight: 600 }}
+                      >
+                        {numericScore.toFixed(1)}
+                      </span>
+                    )}
+                  </td>
+                  <td className="col-road-condition">{record.condition}</td>
+                </tr>
+              );
+            })
           ) : (
             <tr className="srams-priority-empty-row">
               <td colSpan={3}>

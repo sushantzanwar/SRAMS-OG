@@ -36,6 +36,7 @@ fun InspectionFormScreen(
     assignmentId: String?,
     draftId: String?,
     onBack: () -> Unit,
+    onDoneSuccess: () -> Unit = onBack,
     onUnauthorized: () -> Unit = {},
     viewModel: InspectionFormViewModel = viewModel()
 ) {
@@ -174,7 +175,7 @@ fun InspectionFormScreen(
                     onSubmitClick = viewModel::onOpenSubmitConfirm,
                     onDismissConfirm = viewModel::onDismissSubmitConfirm,
                     onConfirmSubmit = viewModel::onConfirmSubmit,
-                    onDoneSuccess = onBack
+                    onDoneSuccess = onDoneSuccess
                 )
             }
         }

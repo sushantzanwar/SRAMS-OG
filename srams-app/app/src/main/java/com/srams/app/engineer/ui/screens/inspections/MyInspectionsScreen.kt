@@ -58,6 +58,10 @@ fun MyInspectionsScreen(
         if (unauthorized) onUnauthorized()
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.loadData()
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {

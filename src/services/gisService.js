@@ -36,3 +36,21 @@ export const {
   fetchNationalOverview,
   buildVectorTileUrl,
 } = sramsGisClient;
+
+export async function fetchRepairPriority({ limit = 50, offset = 0 } = {}) {
+  const token = getStoredAuthToken();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const qs = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  const res = await fetch(`/api/v1/gis/repair-priority?${qs.toString()}`, {
+    credentials: 'include',
+    headers,
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.success) {
+    throw new Error(body?.error?.message || `Unable to load repair priority (${res.status}).`);
+  }
+  return body.data;
+}
