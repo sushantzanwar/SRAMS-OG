@@ -353,17 +353,16 @@ def get_admin_complaint_detail(report_id: str):
 @require_admin_auth
 def serve_admin_complaint_attachment(report_id: str, attachment_id: str):
     db = current_app.extensions["srams"]["database"]
-    upload_dir = current_app.extensions["srams"]["citizen_complaints"]._upload_dir
+    citizen_svc = current_app.extensions["srams"]["citizen_complaints"]
     try:
         with db.session() as session:
             att = session.get(CitizenReportAttachment, attachment_id)
             if att is None or att.report_id != report_id:
                 return _error_response(404, "NOT_FOUND", "Attachment not found.")
-            disk_path = (upload_dir / att.file_path).resolve()
-            if not str(disk_path).startswith(str(upload_dir)) or not disk_path.is_file():
-                return _error_response(404, "NOT_FOUND", "Attachment file not found.")
-            mime_type = att.mime_type
-            original_name = att.original_filename
+            resolved = citizen_svc.resolve_safe_attachment_file(session, att)
+            if resolved is None:
+                return _error_response(404, "NOT_FOUND", "Sanitized attachment preview is not available.")
+            disk_path, mime_type, original_name = resolved
     except Exception:
         current_app.logger.exception("Unexpected error serving admin complaint attachment")
         return _error_response(500, "ATTACHMENT_READ_FAILED", "Unable to retrieve photograph.")

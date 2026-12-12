@@ -212,3 +212,28 @@ def test_cli_account_provisioning_and_006_migration_dry_run_apply_rollback(datab
         ]
     )
     assert rc_mig == 0
+
+
+def test_inspection_post_priority_matches_repair_priority_dashboard(client, database):
+    _, admin_token, _, eng_token, seg_id = _seed_admin_and_engineer(client, database)
+
+    # Submit inspection without explicit maintenance_priority; red + primary highway yields score >= 75
+    insp = client.post(
+        f"/api/v1/road-segments/{seg_id}/inspections",
+        headers={"Authorization": f"Bearer {eng_token}"},
+        json={"condition": "red", "inspection_notes": "Severe structural failure"},
+    )
+    assert insp.status_code == 201
+    insp_data = insp.get_json()["data"]
+    assert insp_data["maintenance_priority_score"] >= 75.0
+    assert insp_data["maintenance_priority"] == "critical"
+
+    rp = client.get(
+        "/api/v1/gis/repair-priority",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert rp.status_code == 200
+    items = rp.get_json()["data"]["items"]
+    assert len(items) == 1
+    assert items[0]["maintenance_priority"] == insp_data["maintenance_priority"]
+    assert items[0]["priority_score"] == insp_data["maintenance_priority_score"]

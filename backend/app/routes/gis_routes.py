@@ -2702,12 +2702,12 @@ def submit_road_inspection(segment_id: str):
                     "This road segment lies outside your assigned Civil Engineer jurisdiction.",
                 )
 
-            if not priority or priority not in VALID_PRIORITIES:
-                priority = {"red": "high", "yellow": "medium", "green": "low"}[condition]
-
             importance = ROAD_IMPORTANCE_WEIGHTS.get(seg.highway, 0.35)
             cond_weight = {"red": 1.0, "yellow": 0.6, "green": 0.15}[condition]
             prio_score = round((cond_weight * 60.0) + (importance * 25.0) + min(seg.report_count * 2.0, 15.0), 2)
+
+            if not priority or priority not in VALID_PRIORITIES:
+                priority = _priority_from_rps_score(prio_score)
 
             prev_cond = seg.condition
             prev_prio = seg.maintenance_priority

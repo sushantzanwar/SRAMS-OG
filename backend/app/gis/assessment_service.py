@@ -237,6 +237,7 @@ def process_image_privacy(
     storage_root: str,
     image_bytes: Optional[bytes],
     simulate_failure: bool = False,
+    attachment_id: Optional[str] = None,
 ) -> ImagePrivacyRecord:
     """
     Store the original image privately and produce a redacted preview copy.
@@ -258,7 +259,8 @@ def process_image_privacy(
         session.add(rec)
         return rec
 
-    orig_key = f"private_originals/{report_id}.bin"
+    key_base = f"{report_id}_{attachment_id}" if attachment_id else report_id
+    orig_key = f"private_originals/{key_base}.bin"
     orig_path = os.path.join(storage_root, orig_key)
     with open(orig_path, "wb") as fh:
         fh.write(image_bytes)
@@ -268,7 +270,7 @@ def process_image_privacy(
     out = sanitize_and_redact_image(image_bytes, simulate_failure=simulate_failure)
     redacted_key: Optional[str] = None
     if out.status == "redacted" and out.redacted_jpeg_bytes:
-        redacted_key = f"redacted_previews/{report_id}.jpg"
+        redacted_key = f"redacted_previews/{key_base}.jpg"
         redacted_path = os.path.join(storage_root, redacted_key)
         with open(redacted_path, "wb") as rfh:
             rfh.write(out.redacted_jpeg_bytes)

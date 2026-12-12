@@ -1,9 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const artifactRoot = path.join('D:', 'SRAMS_TEST_TMP', 'phase3c1-artifacts');
+const artifactRoot = path.join(
+  process.env.SRAMS_TEST_TMP ? path.resolve(process.env.SRAMS_TEST_TMP) : path.join(tmpdir(), 'srams-test-tmp'),
+  'phase3c1-artifacts'
+);
 const runTag = `run-${new Date().toISOString().replaceAll(':', '-')}`;
 const reportDir = path.join(artifactRoot, runTag);
 const roadFixture = {

@@ -6,6 +6,7 @@ Integrates with existing SRAMS GIS (`match_report_to_segment`, `detect_duplicate
 tables or inventing road IDs.
 """
 
+import hashlib
 import logging
 import math
 import os
@@ -13,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select, update
@@ -43,7 +44,13 @@ from ..models import (
     RoadCorridor,
     RoadSegment,
 )
-from ..models.gis import AiDetectionResult, CitizenReport, road_segment_load_options, safe_segment_road_id
+from ..models.gis import (
+    AiDetectionResult,
+    CitizenReport,
+    ImagePrivacyRecord,
+    road_segment_load_options,
+    safe_segment_road_id,
+)
 from .id_generation_service import IST
 
 logger = logging.getLogger("srams.citizen_complaints")
@@ -502,6 +509,8 @@ class CitizenService:
                 session.add(report)
                 session.flush()
 
+                parsed_files = self._deduplicate_parsed_files(parsed_files)
+
                 saved_attachments: List[Tuple[str, str, bytes]] = []
                 for raw_bytes, safe_name, mime_type, canonical_ext in parsed_files:
                     att_id = str(uuid.uuid4())
@@ -525,66 +534,11 @@ class CitizenService:
                     )
                     saved_attachments.append((att_id, rel_path, raw_bytes))
 
-                if first_bytes is not None:
-                    priv_rec = process_image_privacy(
-                        session=session,
-                        report_id=report_id,
-                        storage_root=self._privacy_storage_dir,
-                        image_bytes=first_bytes,
-                    )
-                    report.original_image_storage_key = priv_rec.original_key
-                    report.processed_image_storage_key = priv_rec.redacted_key
-                    report.privacy_status = priv_rec.status
-
-                    if priv_rec.status != "failed":
-                        any_completed = False
-                        for att_id, rel_path, att_bytes in saved_attachments:
-                            ai_out = detect_road_damage(
-                                att_bytes,
-                                model_path=self._ai_model_path,
-                                enabled=self._ai_enabled,
-                                conf_threshold=self._ai_confidence_threshold,
-                                iou_threshold=self._ai_iou_threshold,
-                            )
-                            detections_list = getattr(ai_out, "detections", None) or []
-                            ai_status = getattr(ai_out, "status", "unavailable")
-                            if ai_status in {"completed", "no_damage_detected"}:
-                                any_completed = True
-                            ai_version = str(getattr(ai_out, "model_version", "v1") or "v1")[:32]
-                            for det in detections_list:
-                                dmg = det.get("damage_type") if isinstance(det, dict) else getattr(det, "damage_type", "unknown")
-                                sev = det.get("severity") if isinstance(det, dict) else getattr(det, "severity", "Medium")
-                                conf = det.get("confidence") if isinstance(det, dict) else getattr(det, "confidence", 0.0)
-                                bbox_str = (
-                                    det.get("bounding_box")
-                                    if isinstance(det, dict)
-                                    else (det.to_bbox_json() if hasattr(det, "to_bbox_json") else getattr(det, "bounding_box", None))
-                                )
-                                session.add(
-                                    AiDetectionResult(
-                                        report_id=report_id,
-                                        attachment_id=att_id,
-                                        image_location=rel_path,
-                                        segment_id=matched_segment_id,
-                                        latitude=latitude,
-                                        longitude=longitude,
-                                        damage_type=str(dmg or "unknown")[:64],
-                                        class_id=det.get("class_id") if isinstance(det, dict) else getattr(det, "class_id", None),
-                                        severity=str(sev or "Medium")[:32],
-                                        confidence=float(conf or 0.0),
-                                        bounding_box=str(bbox_str or "") or None,
-                                        area_percentage=det.get("area_percentage") if isinstance(det, dict) else getattr(det, "area_percentage", None),
-                                        extent=det.get("extent") if isinstance(det, dict) else getattr(det, "extent", None),
-                                        severity_score=det.get("severity_score") if isinstance(det, dict) else getattr(det, "severity_score", None),
-                                        model_version=ai_version,
-                                    )
-                                )
-                        report.processing_status = "ai_processed" if any_completed else "received"
-
-                if matched_segment_id:
-                    seg_obj = session.get(RoadSegment, matched_segment_id)
-                    if seg_obj is not None:
-                        recalculate_segment_assessment(session, seg_obj)
+                self._process_report_attachments_ai_and_privacy(
+                    session=session,
+                    report=report,
+                    saved_attachments=saved_attachments,
+                )
 
                 session.add(
                     CitizenReportStatusHistory(
@@ -660,6 +614,124 @@ class CitizenService:
             logger.exception("Database error loading complaint detail")
             raise CitizenUnavailableError() from exc
 
+    @staticmethod
+    def _deduplicate_parsed_files(
+        parsed_files: List[Tuple[bytes, str, str, str]],
+        existing_digests: Optional[Set[str]] = None,
+    ) -> List[Tuple[bytes, str, str, str]]:
+        """Filter out duplicate images by SHA-256 content digest scoped to a report."""
+        seen: Set[str] = set(existing_digests or ())
+        unique: List[Tuple[bytes, str, str, str]] = []
+        for item in parsed_files:
+            digest = hashlib.sha256(item[0]).hexdigest()
+            if digest in seen:
+                continue
+            seen.add(digest)
+            unique.append(item)
+        return unique
+
+    def _process_report_attachments_ai_and_privacy(
+        self,
+        session,
+        report: CitizenReport,
+        saved_attachments: List[Tuple[str, str, bytes]],
+    ) -> None:
+        """Run per-attachment privacy redaction, YOLOv8n damage detection, and segment RPS recalculation."""
+        if saved_attachments:
+            existing_att_ids = set(
+                session.execute(
+                    select(AiDetectionResult.attachment_id).where(
+                        AiDetectionResult.report_id == report.report_id,
+                        AiDetectionResult.attachment_id.is_not(None),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            any_completed = False
+            any_failed = False
+
+            for att_id, rel_path, att_bytes in saved_attachments:
+                priv_rec = process_image_privacy(
+                    session=session,
+                    report_id=report.report_id,
+                    storage_root=self._privacy_storage_dir,
+                    image_bytes=att_bytes,
+                    attachment_id=att_id,
+                )
+                if priv_rec.status == "failed":
+                    # Fail closed: never run YOLO on an unredacted attachment or expose it as preview.
+                    if report.privacy_status != "redacted":
+                        report.original_image_storage_key = priv_rec.original_key
+                        report.processed_image_storage_key = None
+                        report.privacy_status = "failed"
+                    continue
+
+                if priv_rec.status == "redacted" and (
+                    report.privacy_status != "redacted" or not report.processed_image_storage_key
+                ):
+                    report.original_image_storage_key = priv_rec.original_key
+                    report.processed_image_storage_key = priv_rec.redacted_key
+                    report.privacy_status = "redacted"
+
+                if att_id in existing_att_ids:
+                    continue
+                ai_out = detect_road_damage(
+                    att_bytes,
+                    model_path=self._ai_model_path,
+                    enabled=self._ai_enabled,
+                    conf_threshold=self._ai_confidence_threshold,
+                    iou_threshold=self._ai_iou_threshold,
+                )
+                detections_list = getattr(ai_out, "detections", None) or []
+                ai_status = getattr(ai_out, "status", "unavailable")
+                if ai_status in {"completed", "no_damage_detected"}:
+                    any_completed = True
+                elif ai_status in {"failed", "error"}:
+                    any_failed = True
+                ai_version = str(getattr(ai_out, "model_version", "v1") or "v1")[:32]
+                for det in detections_list:
+                    dmg = det.get("damage_type") if isinstance(det, dict) else getattr(det, "damage_type", "unknown")
+                    sev = det.get("severity") if isinstance(det, dict) else getattr(det, "severity", "Medium")
+                    conf = det.get("confidence") if isinstance(det, dict) else getattr(det, "confidence", 0.0)
+                    bbox_str = (
+                        det.get("bounding_box")
+                        if isinstance(det, dict)
+                        else (det.to_bbox_json() if hasattr(det, "to_bbox_json") else getattr(det, "bounding_box", None))
+                    )
+                    session.add(
+                        AiDetectionResult(
+                            report_id=report.report_id,
+                            attachment_id=att_id,
+                            image_location=rel_path,
+                            segment_id=report.segment_id,
+                            latitude=report.latitude,
+                            longitude=report.longitude,
+                            damage_type=str(dmg or "unknown")[:64],
+                            class_id=det.get("class_id") if isinstance(det, dict) else getattr(det, "class_id", None),
+                            severity=str(sev or "Medium")[:32],
+                            confidence=float(conf or 0.0),
+                            bounding_box=str(bbox_str or "") or None,
+                            area_percentage=det.get("area_percentage") if isinstance(det, dict) else getattr(det, "area_percentage", None),
+                            extent=det.get("extent") if isinstance(det, dict) else getattr(det, "extent", None),
+                            severity_score=det.get("severity_score") if isinstance(det, dict) else getattr(det, "severity_score", None),
+                            model_version=ai_version,
+                        )
+                    )
+                existing_att_ids.add(att_id)
+
+            if any_failed:
+                report.processing_status = "ai_failed"
+            elif any_completed:
+                report.processing_status = "ai_processed"
+            elif report.processing_status != "ai_processed":
+                report.processing_status = "received"
+
+        if report.segment_id:
+            seg_obj = session.get(RoadSegment, report.segment_id)
+            if seg_obj is not None:
+                recalculate_segment_assessment(session, seg_obj)
+
     def upload_attachments(
         self, citizen_id: str, report_id: str, files: list
     ) -> Dict[str, object]:
@@ -679,20 +751,28 @@ class CitizenService:
         try:
             with self._db.session() as session, session.begin():
                 report = self._load_owned_report(session, citizen_id, report_id)
-                existing_count = len(
-                    session.execute(
-                        select(CitizenReportAttachment.attachment_id).where(
-                            CitizenReportAttachment.report_id == report_id
-                        )
-                    ).all()
-                )
-                if existing_count + len(parsed_files) > self._max_attachments:
+                existing_atts = session.execute(
+                    select(CitizenReportAttachment).where(
+                        CitizenReportAttachment.report_id == report_id
+                    )
+                ).scalars().all()
+                existing_digests: Set[str] = set()
+                for att in existing_atts:
+                    att_disk = (self._upload_dir / att.file_path).resolve()
+                    if str(att_disk).startswith(str(self._upload_dir)) and att_disk.is_file():
+                        with open(att_disk, "rb") as efh:
+                            existing_digests.add(hashlib.sha256(efh.read()).hexdigest())
+
+                new_files = self._deduplicate_parsed_files(parsed_files, existing_digests)
+
+                if len(existing_atts) + len(new_files) > self._max_attachments:
                     raise CitizenValidationError(
                         f"A maximum of {self._max_attachments} photographs can be attached.",
                         fields={"attachments": f"Maximum {self._max_attachments} photographs allowed."},
                     )
 
-                for raw_bytes, safe_name, mime_type, canonical_ext in parsed_files:
+                saved_attachments: List[Tuple[str, str, bytes]] = []
+                for raw_bytes, safe_name, mime_type, canonical_ext in new_files:
                     att_id = str(uuid.uuid4())
                     stored_name = f"{att_id}{canonical_ext}"
                     disk_path = self._safe_attachment_disk_path(citizen_id, report_id, stored_name)
@@ -712,6 +792,14 @@ class CitizenService:
                             uploaded_at=now,
                         )
                     )
+                    saved_attachments.append((att_id, rel_path, raw_bytes))
+
+                if saved_attachments:
+                    self._process_report_attachments_ai_and_privacy(
+                        session=session,
+                        report=report,
+                        saved_attachments=saved_attachments,
+                    )
 
                 report.updated_at = now
                 session.flush()
@@ -726,6 +814,41 @@ class CitizenService:
             logger.exception("Database error uploading complaint attachments")
             raise CitizenUnavailableError() from exc
 
+    def resolve_safe_attachment_file(
+        self, session, att: CitizenReportAttachment
+    ) -> Optional[Tuple[Path, str, str]]:
+        """
+        Resolve a safe, redacted attachment file path when privacy processing succeeded.
+        Fails closed (returns None) if privacy processing failed for this attachment or report.
+        """
+        expected_orig_key = f"private_originals/{att.report_id}_{att.attachment_id}.bin"
+        priv_rec = session.execute(
+            select(ImagePrivacyRecord)
+            .where(
+                ImagePrivacyRecord.report_id == att.report_id,
+                ImagePrivacyRecord.original_key == expected_orig_key,
+            )
+            .order_by(ImagePrivacyRecord.created_at.desc())
+        ).scalars().first()
+
+        privacy_root = Path(self._privacy_storage_dir).resolve()
+        if priv_rec is not None:
+            if priv_rec.status != "redacted" or not priv_rec.redacted_key:
+                return None
+            redacted_path = (privacy_root / priv_rec.redacted_key).resolve()
+            if not str(redacted_path).startswith(str(privacy_root)) or not redacted_path.is_file():
+                return None
+            return redacted_path, "image/jpeg", att.original_filename
+
+        report = session.get(CitizenReport, att.report_id)
+        if report is not None and report.privacy_status == "failed":
+            return None
+
+        disk_path = (self._upload_dir / att.file_path).resolve()
+        if not str(disk_path).startswith(str(self._upload_dir)) or not disk_path.is_file():
+            return None
+        return disk_path, att.mime_type, att.original_filename
+
     def get_attachment_file(
         self, citizen_id: str, report_id: str, attachment_id: str
     ) -> Tuple[Path, str, str]:
@@ -735,10 +858,10 @@ class CitizenService:
                 att = session.get(CitizenReportAttachment, attachment_id)
                 if att is None or att.report_id != report_id:
                     raise CitizenNotFoundError("Attachment not found.")
-                disk_path = (self._upload_dir / att.file_path).resolve()
-                if not str(disk_path).startswith(str(self._upload_dir)) or not disk_path.is_file():
-                    raise CitizenNotFoundError("Attachment file not found.")
-                return disk_path, att.mime_type, att.original_filename
+                resolved = self.resolve_safe_attachment_file(session, att)
+                if resolved is None:
+                    raise CitizenNotFoundError("Sanitized attachment preview is not available.")
+                return resolved
         except CitizenServiceError:
             raise
         except SQLAlchemyError as exc:
