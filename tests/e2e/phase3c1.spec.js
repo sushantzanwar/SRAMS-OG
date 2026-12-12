@@ -115,16 +115,17 @@ test('real Edge browser renders the app, admin flows, GIS and citizen evidence a
   await expect(page.locator('#schedule-inspection-page-heading')).toBeVisible();
   await page.getByTestId('schedule-inspection-submit-btn').click();
   await expect(page.getByTestId('schedule-inspection-banner')).toContainText(/correct the highlighted fields/i);
-  await expect(page.getByText('Road ID is required.')).toBeVisible();
+  await expect(page.getByText('Road Name is required from the map selection.')).toBeVisible();
   await page.getByRole('button', { name: /Choose inspection location on map/i }).click();
   const picker = page.getByRole('dialog', { name: /Select Inspection Location/i });
   await expect(picker).toBeVisible();
-  await page.getByLabel(/Search an Indian road/i).fill('Pune fixture road');
-  await picker.getByRole('button', { name: 'Search' }).click();
-  const previewPath = picker.locator('.leaflet-overlay-pane path[stroke="#f97316"]');
-  await expect(previewPath.first()).toBeVisible({ timeout: 15000 });
-  expect(await previewPath.first().getAttribute('stroke-dasharray')).toBe('7 5');
-  await page.screenshot({ path: path.join(reportDir, 'inspection-osm-preview-desktop.png'), fullPage: true });
+  await picker.getByTestId('coord-search-input').fill('18.5204, 73.8567');
+  const coordValidation = page.waitForResponse(
+    (response) => response.url().includes('/api/v1/inspection-locations/validate') && response.request().method() === 'POST',
+    { timeout: 15000 }
+  );
+  await picker.getByTestId('coord-search-btn').click();
+  expect((await coordValidation).status()).toBe(200);
   const map = picker.locator('.leaflet-container').first();
   const mapBox = await map.boundingBox();
   expect(mapBox && mapBox.width > 100 && mapBox.height > 100).toBeTruthy();
@@ -135,12 +136,11 @@ test('real Edge browser renders the app, admin flows, GIS and citizen evidence a
   await map.click({ position: { x: mapBox.width * 0.1, y: mapBox.height * 0.1 } });
   expect((await validationResponse).status()).toBe(200);
   await expect(picker.locator('[data-status="unmatched"]')).toBeVisible({ timeout: 15000 });
-  await expect(picker).toContainText('Road ID—');
-  await expect(picker).toContainText('Segment—');
-  await picker.getByLabel(/I confirm this target has no verified road match/i).check();
-  await picker.getByRole('button', { name: 'Confirm Location' }).click();
-  await expect(page.getByText(/Manual pin — no verified road match/i)).toBeVisible();
-  await page.getByRole('button', { name: /Schedule Inspection/i }).last().click().catch(() => {});
+  await expect(picker).toContainText('Parent Road ID—');
+  await expect(picker).toContainText('Segment ID—');
+  await expect(picker.getByRole('button', { name: 'Confirm Location' })).toBeDisabled();
+  await page.screenshot({ path: path.join(reportDir, 'inspection-picker-desktop.png'), fullPage: true });
+  await picker.getByRole('button', { name: 'Cancel' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: path.join(reportDir, 'inspection-schedule-mobile-390x844.png'), fullPage: true });
 

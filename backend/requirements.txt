@@ -28,12 +28,9 @@ protobuf>=5.0.0
 mapbox-vector-tile>=2.0.0
 pyarrow>=18.0.0
 pillow>=10.0.0
-# Note: `ultralytics` declares `opencv-python` in its metadata, which conflicts with
-# `opencv-python-headless` in the shared `cv2` namespace and removes `cv2.CascadeClassifier`.
-# On Windows, use `backend/setup_venv.ps1` (or after `pip install -r requirements.txt`, run:
-#   pip uninstall -y opencv-python && pip install --force-reinstall "opencv-python-headless>=4.10.0,<5.0.0"
-# )
-opencv-python-headless>=4.10.0,<5.0.0
+# Pin OpenCV 4.x (`opencv-python`) to satisfy Ultralytics without installing a competing
+# `opencv-python-headless` distribution into the shared `cv2` namespace.
+opencv-python>=4.10.0,<5.0.0,!=4.13.0.90
 # YOLOv8 AI Road Damage Detection runtime (uses Ultralytics/Torch for .pt or ONNX Runtime / OpenCV DNN for .onnx)
 onnxruntime>=1.20.0
 ultralytics>=8.3.0
