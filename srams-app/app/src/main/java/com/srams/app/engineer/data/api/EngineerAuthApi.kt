@@ -145,8 +145,9 @@ object EngineerAuthClient {
     private val okHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
         .addInterceptor(CsrfInterceptor())
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private val retrofit: Retrofit = Retrofit.Builder()

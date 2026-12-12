@@ -8,7 +8,7 @@
  */
 
 const API_BASE = '/api/locations';
-const DEFAULT_TIMEOUT_MS = 10000;
+const DEFAULT_TIMEOUT_MS = 20000;
 
 const responseCache = new Map();
 const inflightRequests = new Map();

@@ -8,7 +8,7 @@
 import { fetchAuthenticatedAdmin, getActiveCsrfToken } from './authService.js';
 
 const ENGINEERS_URL = '/api/admin/engineers';
-const REQUEST_TIMEOUT_MS = 20000;
+const REQUEST_TIMEOUT_MS = 45000;
 
 const GENERIC_LOAD_ERROR = 'Unable to load engineers right now. Please try again.';
 const GENERIC_CREATE_ERROR = 'Unable to create the account right now. Please try again.';

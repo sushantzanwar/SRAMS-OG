@@ -8,7 +8,7 @@
 import { ensureAdminCsrfToken } from './authService.js';
 import { ensureEngineerCsrfToken } from './engineerAuthService.js';
 
-const REQUEST_TIMEOUT_MS = 20000;
+const REQUEST_TIMEOUT_MS = 60000;
 const GENERIC_ERROR = 'Unable to process this request right now. Please try again.';
 
 export class AssignmentApiError extends Error {

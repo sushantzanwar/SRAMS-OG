@@ -12,7 +12,7 @@ import {
 export { AUTH_ROLE_CAPABILITIES };
 
 const AUTH_BASE = '/api/auth';
-const REQUEST_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = 30000;
 const GENERIC_LOGIN_ERROR = 'Unable to complete sign-in right now. Please try again shortly.';
 
 // Held strictly in JS module memory for CSRF header attachment on state-changing requests.

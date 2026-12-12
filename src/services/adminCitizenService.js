@@ -3,7 +3,7 @@
  * Uses HTTP-only admin session cookie (`credentials: 'include'`).
  */
 
-const REQUEST_TIMEOUT_MS = 20000;
+const REQUEST_TIMEOUT_MS = 45000;
 
 export class AdminCitizenApiError extends Error {
   constructor(message, { status = 0, code = 'ADMIN_API_ERROR' } = {}) {

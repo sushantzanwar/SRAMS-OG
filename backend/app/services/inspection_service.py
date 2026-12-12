@@ -1048,8 +1048,9 @@ class InspectionService:
         now_naive: datetime,
     ) -> None:
         """Synchronize submitted portal inspections with GIS RoadSegment, MaintenanceAction & RoadAssessment."""
+        raw_seg_id = (getattr(record, "road_segment_id", None) or "").strip()
         raw_road = (record.road_id or "").strip()
-        if not raw_road:
+        if not raw_seg_id and not raw_road:
             return
         bind_insp = sa_inspect(session.get_bind())
         if not (
@@ -1060,8 +1061,8 @@ class InspectionService:
             return
 
         from ..models.auth_roles import RoadMaintenanceAction
-        from ..models.gis import RoadAssessment, RoadSegment, RoadWayMetadata
-        from ..gis.constants import ROAD_IMPORTANCE_WEIGHTS
+        from ..models.gis import RoadCorridor, RoadSegment, RoadWayMetadata
+        from ..gis.assessment_service import recalculate_segment_assessment
         from ..gis.mvt_service import invalidate_mvt_tile_cache
         from ..gis.national_overview import invalidate_activation_cache
         from ..gis.search_service import invalidate_search_cache
@@ -1075,18 +1076,29 @@ class InspectionService:
             scope = resolve_department_gis_scope(session, dept)
             allowed_ids = [str(r) for r in (scope.get("authorized_region_ids") or []) if r]
 
-        stmt = (
-            select(RoadSegment)
-            .outerjoin(RoadWayMetadata, RoadSegment.primary_osm_way_id == RoadWayMetadata.osm_way_id)
-            .where(
-                RoadSegment.active.is_(True),
-                or_(
+        match_clauses = []
+        if raw_seg_id:
+            match_clauses.append(RoadSegment.segment_id == raw_seg_id)
+        if raw_road:
+            match_clauses.extend(
+                [
                     RoadSegment.segment_id == raw_road,
                     RoadSegment.segment_key == raw_road.lower(),
+                    RoadSegment.road_id == raw_road,
                     RoadSegment.road_ref == raw_road,
                     RoadSegment.road_name == raw_road,
                     RoadWayMetadata.raw_ref == raw_road,
-                ),
+                    RoadCorridor.road_code == raw_road,
+                ]
+            )
+
+        stmt = (
+            select(RoadSegment)
+            .outerjoin(RoadWayMetadata, RoadSegment.primary_osm_way_id == RoadWayMetadata.osm_way_id)
+            .outerjoin(RoadCorridor, RoadSegment.road_id == RoadCorridor.road_id)
+            .where(
+                RoadSegment.active.is_(True),
+                or_(*match_clauses),
             )
         )
         if allowed_ids:
@@ -1118,16 +1130,7 @@ class InspectionService:
         raw_prio = (record.recommended_priority or record.calculated_priority or "Moderate").strip()
         new_prio = prio_map.get(raw_prio, "medium")
 
-        cond_weight = {"red": 1.0, "yellow": 0.6, "green": 0.15}[new_cond]
-        importance = ROAD_IMPORTANCE_WEIGHTS.get(seg.highway, 0.35)
-        prio_score = round((cond_weight * 60.0) + (importance * 25.0) + min(int(seg.report_count or 0) * 2.0, 15.0), 2)
-
         prev_cond, prev_prio = seg.condition, seg.maintenance_priority
-        seg.condition = new_cond
-        seg.assessment_status = "verified"
-        seg.maintenance_priority = new_prio
-        seg.maintenance_priority_score = prio_score
-        seg.last_assessed_at = now_naive
 
         action_note = " | ".join(
             part
@@ -1160,19 +1163,8 @@ class InspectionService:
                 created_at=now_naive,
             )
         )
-        session.add(
-            RoadAssessment(
-                segment_id=seg.segment_id,
-                condition=new_cond,
-                assessment_status="verified",
-                evidence_count=max(1, int(seg.report_count or 0)),
-                unique_damage_count=len(record.damage_types or []) or (1 if record.is_damage_present else 0),
-                priority_score=prio_score,
-                maintenance_priority=new_prio,
-                algorithm_version="engineer_inspection_v1",
-                assessed_at=now_naive,
-            )
-        )
+        session.flush()
+        recalculate_segment_assessment(session, seg)
         invalidate_mvt_tile_cache()
         invalidate_activation_cache()
         invalidate_search_cache()
@@ -1523,8 +1515,9 @@ class InspectionService:
         now_naive: datetime,
     ) -> None:
         """Synchronize submitted portal inspections with GIS RoadSegment, MaintenanceAction & RoadAssessment."""
+        raw_seg_id = (getattr(record, "road_segment_id", None) or "").strip()
         raw_road = (record.road_id or "").strip()
-        if not raw_road:
+        if not raw_seg_id and not raw_road:
             return
         bind_insp = sa_inspect(session.get_bind())
         if not (
@@ -1535,8 +1528,8 @@ class InspectionService:
             return
 
         from ..models.auth_roles import RoadMaintenanceAction
-        from ..models.gis import RoadAssessment, RoadSegment, RoadWayMetadata
-        from ..gis.constants import ROAD_IMPORTANCE_WEIGHTS
+        from ..models.gis import RoadCorridor, RoadSegment, RoadWayMetadata
+        from ..gis.assessment_service import recalculate_segment_assessment
         from ..gis.mvt_service import invalidate_mvt_tile_cache
         from ..gis.national_overview import invalidate_activation_cache
         from ..gis.search_service import invalidate_search_cache
@@ -1550,18 +1543,29 @@ class InspectionService:
             scope = resolve_department_gis_scope(session, dept)
             allowed_ids = [str(r) for r in (scope.get("authorized_region_ids") or []) if r]
 
-        stmt = (
-            select(RoadSegment)
-            .outerjoin(RoadWayMetadata, RoadSegment.primary_osm_way_id == RoadWayMetadata.osm_way_id)
-            .where(
-                RoadSegment.active.is_(True),
-                or_(
+        match_clauses = []
+        if raw_seg_id:
+            match_clauses.append(RoadSegment.segment_id == raw_seg_id)
+        if raw_road:
+            match_clauses.extend(
+                [
                     RoadSegment.segment_id == raw_road,
                     RoadSegment.segment_key == raw_road.lower(),
+                    RoadSegment.road_id == raw_road,
                     RoadSegment.road_ref == raw_road,
                     RoadSegment.road_name == raw_road,
                     RoadWayMetadata.raw_ref == raw_road,
-                ),
+                    RoadCorridor.road_code == raw_road,
+                ]
+            )
+
+        stmt = (
+            select(RoadSegment)
+            .outerjoin(RoadWayMetadata, RoadSegment.primary_osm_way_id == RoadWayMetadata.osm_way_id)
+            .outerjoin(RoadCorridor, RoadSegment.road_id == RoadCorridor.road_id)
+            .where(
+                RoadSegment.active.is_(True),
+                or_(*match_clauses),
             )
         )
         if allowed_ids:
@@ -1593,16 +1597,7 @@ class InspectionService:
         raw_prio = (record.recommended_priority or record.calculated_priority or "Moderate").strip()
         new_prio = prio_map.get(raw_prio, "medium")
 
-        cond_weight = {"red": 1.0, "yellow": 0.6, "green": 0.15}[new_cond]
-        importance = ROAD_IMPORTANCE_WEIGHTS.get(seg.highway, 0.35)
-        prio_score = round((cond_weight * 60.0) + (importance * 25.0) + min(int(seg.report_count or 0) * 2.0, 15.0), 2)
-
         prev_cond, prev_prio = seg.condition, seg.maintenance_priority
-        seg.condition = new_cond
-        seg.assessment_status = "verified"
-        seg.maintenance_priority = new_prio
-        seg.maintenance_priority_score = prio_score
-        seg.last_assessed_at = now_naive
 
         action_note = " | ".join(
             part
@@ -1635,19 +1630,8 @@ class InspectionService:
                 created_at=now_naive,
             )
         )
-        session.add(
-            RoadAssessment(
-                segment_id=seg.segment_id,
-                condition=new_cond,
-                assessment_status="verified",
-                evidence_count=max(1, int(seg.report_count or 0)),
-                unique_damage_count=len(record.damage_types or []) or (1 if record.is_damage_present else 0),
-                priority_score=prio_score,
-                maintenance_priority=new_prio,
-                algorithm_version="engineer_inspection_v1",
-                assessed_at=now_naive,
-            )
-        )
+        session.flush()
+        recalculate_segment_assessment(session, seg)
         invalidate_mvt_tile_cache()
         invalidate_activation_cache()
         invalidate_search_cache()

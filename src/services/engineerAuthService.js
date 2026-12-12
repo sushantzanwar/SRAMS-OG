@@ -8,7 +8,7 @@
 
 const ENGINEER_AUTH_BASE = '/api/engineer/auth';
 const ENGINEER_DETAILS_URL = '/api/engineer/details';
-const REQUEST_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = 30000;
 
 const GENERIC_LOGIN_ERROR = 'Unable to log in right now. Please try again.';
 const GENERIC_DETAILS_ERROR = 'Unable to load your profile details right now. Please try again.';

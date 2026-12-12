@@ -5,7 +5,7 @@
 
 const CITIZEN_AUTH_BASE = '/api/citizen/auth';
 const CITIZEN_API_BASE = '/api/citizen';
-const REQUEST_TIMEOUT_MS = 30000;
+const REQUEST_TIMEOUT_MS = 60000;
 const GENERIC_ERROR = 'Unable to process your request right now. Please try again.';
 
 let citizenCsrfToken = '';

@@ -5,7 +5,7 @@
 import { ensureAdminCsrfToken } from './authService.js';
 import { ensureEngineerCsrfToken } from './engineerAuthService.js';
 
-const REQUEST_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = 30000;
 
 async function notifFetch(url, options = {}) {
   const controller = new AbortController();

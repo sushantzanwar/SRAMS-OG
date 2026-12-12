@@ -9,7 +9,7 @@ import { ensureEngineerCsrfToken } from './engineerAuthService';
 
 const INSPECTION_API_BASE = '/api/engineer/inspections';
 const ADMIN_INSPECTION_API_BASE = '/api/admin/inspections';
-const REQUEST_TIMEOUT_MS = 30000;
+const REQUEST_TIMEOUT_MS = 60000;
 const GENERIC_ERROR = 'Unable to process your inspection request right now. Please try again.';
 
 export class InspectionApiError extends Error {
