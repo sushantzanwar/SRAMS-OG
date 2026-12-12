@@ -319,7 +319,7 @@ export default function InspectionLocationPicker({
       }
       setFlyToTarget({ center: [lat, lon], zoom: 17 });
     } catch (error) {
-      if (error?.name === 'AbortError' || sequence !== pinSequence.current) return;
+      if (sequence !== pinSequence.current || controller.signal.aborted) return;
       setPinState('invalid');
       setFeature(null);
       setSelection((current) =>
